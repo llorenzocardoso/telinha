@@ -69,7 +69,9 @@ test("tela parada preserva a nitidez sozinha e a imagem travada se recupera sozi
   const video = b.locator(".watch-pane video").first();
   const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime);
   await expect.poll(time).toBeGreaterThan(0);
-  await expect.poll(() => degradation(a)).toEqual([["motion", "maintain-framerate"]]);
+  // Em movimento a preferência depende da banda medida; o que se confere aqui é o reconhecimento.
+  const hints = async () => (await degradation(a)).map(([hint]) => hint);
+  await expect.poll(hints).toEqual(["motion"]);
   const still = (on: boolean) =>
     a.evaluate((value) => void (document.documentElement.dataset.e2eStill = value), on ? "1" : "0");
   await still(true);
@@ -78,8 +80,8 @@ test("tela parada preserva a nitidez sozinha e a imagem travada se recupera sozi
     .toEqual([["detail", "maintain-resolution"]]);
   await still(false);
   await expect
-    .poll(() => degradation(a), { timeout: 12_000 })
-    .toEqual([["motion", "maintain-framerate"]]);
+    .poll(hints, { timeout: 12_000 })
+    .toEqual(["motion"]);
 
   // O decodificador trava: os dados continuam chegando, a imagem não anda.
   await b.evaluate(() => void ((window as unknown as Probe).__drop = true));

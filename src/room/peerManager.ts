@@ -8,7 +8,7 @@ import { UplinkRecovery } from "./uplinkRecovery";
 const AUDIO_MAX_BITRATE = 320_000;
 /** Onde a live começa: abre em 1080p, e numa rede de 1,5 Mb/s a estimativa desce em segundos. */
 const START_KBPS = 4_000;
-/** Tempo para o navegador notar uma mudança antes de ela ser desfeita. */
+/** Tempo para o navegador notar o teto menor antes de ele voltar. */
 const UPLINK_STEP_MS = 150;
 
 interface PeerEntry {
@@ -324,21 +324,21 @@ export class PeerManager {
     const sample = readUplink(reports, sender.track.id);
     if (!sample) return;
     if (sample.limited) entry.limitedKbps = sample.availableKbps;
-    const action = entry.uplink.next({ ...sample, maxKbps: maxBitrate / 1_000 }, Date.now());
-    if (!action) return;
-    try {
-      if (action === "probe") {
+    const kept = entry.uplink.keepResolution;
+    const plan = entry.uplink.next({ ...sample, maxKbps: maxBitrate / 1_000 }, Date.now());
+    if (plan.probe) {
+      try {
         // Subir o teto de uma vez faz o Chromium medir a banda de novo.
-        await updateEncoding(sender, (params) => params.encodings.forEach((item) => (item.maxBitrate = maxBitrate / 2)));
-      } else {
-        // Trocar a preferência descarta a redução de resolução acumulada.
-        await updateEncoding(sender, (params) => (params.degradationPreference = "maintain-resolution"));
+        await updateEncoding(sender, (params) =>
+          params.encodings.forEach((item) => (item.maxBitrate = maxBitrate / 2)),
+        );
+        await new Promise((resolve) => setTimeout(resolve, UPLINK_STEP_MS));
+      } catch {
+        // Sem suporte, a live segue como estava.
       }
-      await new Promise((resolve) => setTimeout(resolve, UPLINK_STEP_MS));
-    } catch {
-      // Sem suporte, a live segue como estava.
-    } finally {
-      if (entry.connection.connectionState !== "closed") await this.applyBitrate(entry);
+    }
+    if ((plan.probe || plan.keepResolution !== kept) && entry.connection.connectionState !== "closed") {
+      await this.applyBitrate(entry);
     }
   }
 
@@ -478,6 +478,7 @@ export class PeerManager {
   private async applyBitrate(entry: PeerEntry): Promise<void> {
     const peer = entry.connection;
     preferVideoCodecs(peer, entry.forceVp8 ? false : this.options.preferH264());
+    const shareSender = this.shareSender(entry);
     for (const sender of peer.getSenders()) {
       const track = sender.track;
       const kind = track?.kind;
@@ -491,10 +492,11 @@ export class PeerManager {
             )
           : AUDIO_MAX_BITRATE;
       const params = sender.getParameters();
-      // Tela parada: com a rede apertada, perde quadros e continua legível. Movimento e câmera
-      // fazem o contrário.
-      params.degradationPreference =
-        track.contentHint === "detail" ? "maintain-resolution" : "maintain-framerate";
+      // A tela sai na resolução escolhida enquanto a internet aguenta. Com a rede apertada, parada
+      // ela perde quadros e continua legível; em movimento, e na câmera, a fluidez vem primeiro.
+      const keepResolution =
+        track.contentHint === "detail" || (sender === shareSender && entry.uplink.keepResolution);
+      params.degradationPreference = keepResolution ? "maintain-resolution" : "maintain-framerate";
       const encoding = { maxBitrate, ...(kind === "video" ? { priority: "high" as const } : {}) };
       params.encodings = params.encodings?.length
         ? params.encodings.map((current) => ({ ...current, ...encoding }))
@@ -629,8 +631,8 @@ async function updateEncoding(
 function readUplink(reports: RTCStatsReport, trackId: string) {
   let availableKbps: number | undefined;
   let limited = false;
-  let sentHeight = 0;
-  let sourceHeight = 0;
+  let overloaded = false;
+  let sending = false;
   reports.forEach((report) => {
     if (report.type === "candidate-pair" && report.state === "succeeded" && report.nominated) {
       if (typeof report.availableOutgoingBitrate === "number") {
@@ -641,11 +643,11 @@ function readUplink(reports: RTCStatsReport, trackId: string) {
     const source = typeof report.mediaSourceId === "string" ? reports.get(report.mediaSourceId) : null;
     if (source?.trackIdentifier !== trackId) return;
     limited = report.qualityLimitationReason === "bandwidth";
-    sentHeight = Number(report.frameHeight ?? 0);
-    sourceHeight = Number(source.height ?? 0);
+    overloaded = report.qualityLimitationReason === "cpu";
+    sending = Number(report.frameHeight ?? 0) > 0;
   });
-  if (availableKbps === undefined || !sentHeight) return null;
-  return { availableKbps, limited, downscaled: sentHeight < sourceHeight - 8 };
+  if (availableKbps === undefined || !sending) return null;
+  return { availableKbps, limited, overloaded };
 }
 
 function readInboundVideo(reports: RTCStatsReport): Map<string, InboundCounters> {
