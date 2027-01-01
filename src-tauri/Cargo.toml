@@ -1,6 +1,6 @@
 [package]
 name = "telinha"
-version = "0.8.0"
+version = "0.9.0"
 description = "Aplicativo de compartilhamento de tela P2P para Windows"
 authors = ["llorenzocardoso"]
 license-file = "../LICENSE"
