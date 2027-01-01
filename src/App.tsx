@@ -8,6 +8,7 @@ import { createRoom, enterRoom, fetchAppConfig, leaveRoomSession, type RoomSessi
 import { APP_VERSION } from "./lib/protocol";
 import { decideUpdate, findAvailableUpdate, installAvailableUpdate } from "./lib/updates";
 import { actionFromUrls, joinFromLocation } from "./lib/deepLink";
+import { androidListen } from "./lib/androidBridge";
 import { isTauriRuntime } from "./lib/runtime";
 import {
   clearActiveSession,
@@ -217,7 +218,17 @@ function App() {
         setPendingInvite({ code: invite.code, name: invite.name });
         window.history.replaceState(null, "", "/");
       }
-      return;
+      // No app Android, um convite aberto com a sala já na tela chega como evento.
+      void androidListen<string[]>("telinha-open-url", ({ payload }) => applyUrls(payload)).then(
+        (stop) => {
+          if (cancelled) stop();
+          else unlisten = stop;
+        },
+      );
+      return () => {
+        cancelled = true;
+        unlisten?.();
+      };
     }
 
     listen<string[]>("telinha-open-url", (event) => {

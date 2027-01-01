@@ -20,6 +20,7 @@ import {
   needsNativeAudioLoopback,
   startDisplayMediaShare,
 } from "../media/displayShare";
+import { ANDROID_CANCELLED, isAndroidApp } from "../lib/androidBridge";
 import { isTauriRuntime } from "../lib/runtime";
 import { createShareAudioPump, createShareAudioTrack } from "../media/shareAudio";
 import {
@@ -968,6 +969,24 @@ export function useTelinhaRoom(
 
   useEffect(() => releaseCamera, [releaseCamera]);
 
+  /** Sem MediaStream do app na live nativa: a prévia é montada à parte, só para a tela local. */
+  const showNativePreview = useCallback((sourceId: string) => {
+    nativePreviewRef.current?.stop();
+    try {
+      const preview = new NativePreview({
+        fetchFrame: async () => {
+          const frame = await nativePreviewFrame();
+          if (!frame) throw new Error("A prévia ainda não tem imagem");
+          return frame;
+        },
+      });
+      nativePreviewRef.current = preview;
+      previewStreamRef.current = preview.start(sourceId);
+    } catch (error) {
+      recordDiagnostic("native-preview-failed", { message: errorMessage(error) });
+    }
+  }, []);
+
   const startShare = useCallback(
     async (sourceId: string, quality: ShareQuality) => {
       if (!session) return;
@@ -992,20 +1011,8 @@ export function useTelinhaRoom(
             height: info.height,
             encoder: info.encoder,
           });
-          // Sem MediaStream do app aqui: a prévia é montada à parte, só para a tela local.
-          try {
-            const preview = new NativePreview({
-              fetchFrame: async () => {
-                const frame = await nativePreviewFrame();
-                if (!frame) throw new Error("A prévia ainda não tem imagem");
-                return frame;
-              },
-            });
-            nativePreviewRef.current = preview;
-            previewStreamRef.current = preview.start(sourceId);
-          } catch (error) {
-            recordDiagnostic("native-preview-failed", { message: errorMessage(error) });
-          }
+          // No celular não há prévia: ela mostraria a própria tela dentro da tela.
+          if (!isAndroidApp()) showNativePreview(sourceId);
           sharingRef.current = true;
           setNativeShare(true);
           const local = peopleRef.current.get(session.participantId);
@@ -1018,8 +1025,9 @@ export function useTelinhaRoom(
         } catch (error) {
           await cleanupNativeShare();
           const message = errorMessage(error);
+          if (message === ANDROID_CANCELLED) throw new ShareCancelledError(error);
           // A fonte que sumiu é um problema da pessoa, não do envio nativo: avisa e para.
-          if (!shouldFallBackToWindowsPicker(message)) {
+          if (isAndroidApp() || !shouldFallBackToWindowsPicker(message)) {
             recordDiagnostic("share-start-failed", { message });
             setError(message);
             throw error;
@@ -1084,6 +1092,7 @@ export function useTelinhaRoom(
       publishShares,
       sendSignal,
       session,
+      showNativePreview,
     ],
   );
 
@@ -1107,20 +1116,7 @@ export function useTelinhaRoom(
           height: info.height,
           encoder: info.encoder,
         });
-        nativePreviewRef.current?.stop();
-        try {
-          const preview = new NativePreview({
-            fetchFrame: async () => {
-              const frame = await nativePreviewFrame();
-              if (!frame) throw new Error("A prévia ainda não tem imagem");
-              return frame;
-            },
-          });
-          nativePreviewRef.current = preview;
-          previewStreamRef.current = preview.start(sourceId);
-        } catch (error) {
-          recordDiagnostic("native-preview-failed", { message: errorMessage(error) });
-        }
+        showNativePreview(sourceId);
         publishShares(session.participantId);
         return;
       }
@@ -1161,7 +1157,7 @@ export function useTelinhaRoom(
       recordDiagnostic("share-switched", { engine: "webview" });
       publishShares(session.participantId);
     },
-    [publishShares, session],
+    [publishShares, session, showNativePreview],
   );
 
   const setWatchingShare = useCallback(

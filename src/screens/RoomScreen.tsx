@@ -16,6 +16,7 @@ import { invoke } from "@tauri-apps/api/core";
 import type { RoomSession } from "../lib/api";
 import { inviteLink } from "../lib/trayLive";
 import { buildDiscordPresence, useDiscordStatusMode } from "../lib/discordPresence";
+import { isAndroidApp } from "../lib/androidBridge";
 import { canCaptureScreen } from "../lib/runtime";
 import { createPlaybackBoost, type PlaybackBoost } from "../media/mobilePlayback";
 import {
@@ -730,7 +731,7 @@ export function RoomScreen({
           onWatchAll={watchAll}
           onToggleFullscreen={() => setWatchFullscreen((open) => !open)}
           onToggleShare={toggleOwnShare}
-          onSwitchShare={() => setPickerOpen(true)}
+          onSwitchShare={isAndroidApp() ? undefined : () => setPickerOpen(true)}
           onToggleCamera={toggleCamera}
           onStopWatching={() => stopWatching()}
           onLeaveRoom={onLeave}
@@ -849,7 +850,7 @@ export function RoomScreen({
       >
         {isSharing ? "Parar transmissão" : "Compartilhar tela"}
       </Button>
-      {isSharing && (
+      {isSharing && !isAndroidApp() && (
         <IconButton
           label="Trocar o que compartilha"
           icon={<RefreshCw aria-hidden="true" strokeWidth={1.8} />}
