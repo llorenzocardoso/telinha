@@ -20,6 +20,8 @@ interface PeerEntry {
   forceVp8: boolean;
   /** Última rota conhecida; mudar de direta para relay reaplica o teto de bitrate. */
   relayRoute: boolean;
+  /** O que a tela mostrava na última configuração (`contentHint`), que muda sozinho na live. */
+  shareHint?: string;
   lastMediaStatus?: MediaDeliveryStatus;
   /** Leituras anteriores das faixas recebidas, para medir o agora e notar imagem travada. */
   inbound: InboundProgress;
@@ -266,6 +268,7 @@ export class PeerManager {
         sample.remoteRelayCandidates = entry.remoteCandidateTypes.relay ?? 0;
         sample.iceTransportPolicy = entry.connection.getConfiguration?.().iceTransportPolicy ?? "all";
         await this.trackRelayRoute(entry, sample);
+        await this.trackShareHint(entry);
         this.evaluateMedia(peerId, entry, sample, inbound.frozen);
         return sample;
       }),
@@ -278,6 +281,15 @@ export class PeerManager {
     const relay = isRelayRoute(sample);
     if (relay === entry.relayRoute) return;
     entry.relayRoute = relay;
+    await this.applyBitrate(entry);
+  }
+
+  /** A tela passou de parada a movimento, ou o contrário: muda o que se protege na rede fraca. */
+  private async trackShareHint(entry: PeerEntry): Promise<void> {
+    const sending = new Set(entry.connection.getSenders().map((sender) => sender.track));
+    const share = this.options.getShareStream()?.getTracks().find((track) => track.kind === "video");
+    if (!share || !sending.has(share) || share.contentHint === entry.shareHint) return;
+    entry.shareHint = share.contentHint;
     await this.applyBitrate(entry);
   }
 
@@ -412,7 +424,7 @@ export class PeerManager {
             )
           : AUDIO_MAX_BITRATE;
       const params = sender.getParameters();
-      // Live de texto: com a rede apertada, perde quadros e continua legível. Movimento e câmera
+      // Tela parada: com a rede apertada, perde quadros e continua legível. Movimento e câmera
       // fazem o contrário.
       params.degradationPreference =
         track.contentHint === "detail" ? "maintain-resolution" : "maintain-framerate";

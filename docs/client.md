@@ -110,7 +110,7 @@ Eventos de diagnóstico: `audience-change` (`count`, sem ids) e `audience-offer-
 | 2K | 2560×1440 | 60 | 16 Mbps |
 | Leve | 1280×720 | 30 | 4 Mbps |
 
-Áudio: bitrate máximo de 320 kbps. A escolha "Movimento" ou "Texto" vira o `contentHint` da tela (`motion` ou `detail`). Preferência de codec: H.264 se a GPU for detectada (`gpu_encode_info`) e a opção estiver ligada; caso contrário VP8.
+Áudio: bitrate máximo de 320 kbps. O `contentHint` da tela muda sozinho (`media/shareMotion.ts`): uma miniatura da captura é comparada a cada 250 ms; 4 s quase sem mudança viram `detail`, e 2 s de movimento contínuo voltam a `motion`. Preferência de codec: H.264 se a GPU for detectada (`gpu_encode_info`) e a opção estiver ligada; caso contrário VP8.
 
 ## `PeerManager`
 
@@ -126,7 +126,7 @@ Uma `RTCPeerConnection` por participante remoto, criada sob demanda (`ensure`).
   - Ao receber frames volta para `receiving`. Os estados viram mensagens de erro em `useTelinhaRoom`.
 - **Envio por par**: a opção `shouldSendTo(peerId)` decide se `syncLocalTracks` adiciona as faixas locais a uma conexão. `stopSending(peerId)` remove as faixas daquela conexão e renegocia (se o peer não está em `stable`, a renegociação espera a resposta). `offer` e `stopSending` do mesmo peer rodam em série. `peerIds()` lista as conexões abertas. Quem decide fechar a conexão é o hook (`reconcilePeer`): sem o par na audiência e sem assisti-lo, fecha; se ainda o assiste, só chama `stopSending`.
 - `retryAll()` (botão "tentar novamente") reinicia ICE em todos os peers.
-- `applyBitrate` define `maxBitrate`, `degradationPreference` (`maintain-resolution` na live de texto, `maintain-framerate` no resto) e prioridade alta no vídeo.
+- `applyBitrate` define `maxBitrate`, `degradationPreference` (`maintain-resolution` com a tela parada, `maintain-framerate` no resto) e prioridade alta no vídeo.
 
 `PeerHealthSample` carrega RTT, perda de pacotes, bitrate, codec, contagem de candidatos por tipo (host/srflx/relay) e tipo do par escolhido.
 
@@ -156,7 +156,6 @@ Uma `RTCPeerConnection` por participante remoto, criada sob demanda (`ensure`).
 | `telinha-display-name` | Nome do usuário (máx. 24 caracteres ao aceitar convite) |
 | `telinha-active-session-v2` | `{ savedAt, session }`; válido por 20 min |
 | `telinha-pending-leaves-v2` | Sessões cuja saída ainda precisa ser enviada (máx. 8) |
-| `telinha-share-content` | `motion` ou `text`, o que a live mostra |
 | `telinha-share-quality` | Índice do preset de qualidade |
 | `telinha-share-audio` | `"0"` desliga o áudio do sistema |
 | `telinha-share-gpu` | `"0"` desliga a preferência por H.264/GPU |

@@ -1,7 +1,7 @@
 import type { ShareQuality } from "../hooks/useTelinhaRoom";
 import { isTauriRuntime } from "../lib/runtime";
 import { isNativeSourceId } from "./nativeShare";
-import { contentHintFor } from "./shareQuality";
+import { followShareMotion } from "./shareMotion";
 
 export function displayMediaOptions(
   quality: ShareQuality,
@@ -50,7 +50,7 @@ export async function startDisplayMediaShare(
 ): Promise<MediaStream> {
   if (import.meta.env.DEV && import.meta.env.VITE_E2E_MEDIA === "1") {
     const synthetic = createSyntheticStream(quality.fps);
-    for (const track of synthetic.getVideoTracks()) track.contentHint = contentHintFor(quality.content);
+    for (const track of synthetic.getVideoTracks()) followShareMotion(track);
     return synthetic;
   }
   // Uma fonte do seletor próprio é capturada e enviada em Rust (NativeSender); o getDisplayMedia
@@ -73,7 +73,8 @@ export async function startDisplayMediaShare(
       }
       throw new Error("A captura não retornou uma faixa de vídeo.");
     }
-    track.contentHint = contentHintFor(quality.content);
+    track.contentHint = "motion";
+    followShareMotion(track);
     return stream;
   } catch (error) {
     if (
@@ -118,6 +119,8 @@ export function createSyntheticStream(
   const track = stream.getVideoTracks()[0];
   if (!track) throw new Error("Não foi possível criar a track sintética.");
   const timer = window.setInterval(() => {
+    // Os testes param a imagem por aqui para imitar um documento.
+    if (document.documentElement.dataset.e2eStill === "1") return;
     frame += 1;
     paintSyntheticFrame(context, canvas, frame, title);
   }, Math.max(16, Math.round(1000 / fps)));

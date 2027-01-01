@@ -224,6 +224,104 @@ describe("ShareReceiver", () => {
     }
   });
 
+  describe("quando a imagem trava", () => {
+    const requestAgain = vi.fn();
+    const onMediaStatus = vi.fn();
+    let bytes = 0;
+
+    beforeEach(() => {
+      vi.useFakeTimers();
+      requestAgain.mockReset();
+      onMediaStatus.mockReset();
+      bytes = 0;
+    });
+    afterEach(() => vi.useRealTimers());
+
+    function watching() {
+      return new ShareReceiver({
+        send: () => undefined,
+        configuration: () => ({}),
+        onStream,
+        requestAgain,
+        onMediaStatus,
+      });
+    }
+
+    /** Uma leitura a cada 2 s, como a sala faz. */
+    async function read(link: ShareReceiver, framesDecoded: number, received = 50_000) {
+      vi.advanceTimersByTime(2_000);
+      bytes += received;
+      FakePeer.all[FakePeer.all.length - 1]!.stats = [
+        { type: "inbound-rtp", kind: "video", id: "v", bytesReceived: bytes, packetsReceived: bytes, framesDecoded },
+      ];
+      await link.collectHealth();
+    }
+
+    async function freeze(link: ShareReceiver) {
+      await read(link, 100);
+      await read(link, 100);
+      await read(link, 100);
+    }
+
+    it("pede a live de novo uma vez e avisa; volta quando a imagem anda", async () => {
+      const link = watching();
+      await link.handleOffer("sharer", "v=0");
+      await freeze(link);
+      await read(link, 100);
+      expect(requestAgain).toHaveBeenCalledTimes(1);
+      expect(requestAgain).toHaveBeenCalledWith("sharer");
+      expect(onMediaStatus.mock.calls).toEqual([["sharer", "recovering-freeze"]]);
+
+      // A oferta nova não apaga o aviso sozinha: só a imagem andando.
+      await link.handleOffer("sharer", "v=0 again");
+      expect(onMediaStatus).toHaveBeenCalledTimes(1);
+      bytes = 0;
+      await read(link, 30);
+      expect(onMediaStatus).toHaveBeenLastCalledWith("sharer", "receiving");
+    });
+
+    it("tela parada, quase sem dados, não é travamento", async () => {
+      const link = watching();
+      await link.handleOffer("sharer", "v=0");
+      for (let i = 0; i < 6; i++) await read(link, 100, 1_000);
+      expect(requestAgain).not.toHaveBeenCalled();
+      expect(onMediaStatus).not.toHaveBeenCalled();
+    });
+
+    it("se não voltar, avisa; tentar de novo à mão pede outra vez", async () => {
+      const link = watching();
+      await link.handleOffer("sharer", "v=0");
+      await freeze(link);
+      for (let i = 0; i < 5; i++) await read(link, 100, 0);
+      expect(onMediaStatus.mock.calls.map(([, status]) => status)).toEqual([
+        "recovering-freeze",
+        "stalled-codec",
+      ]);
+      expect(requestAgain).toHaveBeenCalledTimes(1);
+      link.retryStalled();
+      expect(requestAgain).toHaveBeenCalledTimes(2);
+    });
+
+    it("voltou e travou logo em seguida: espera antes de pedir outra vez", async () => {
+      const link = watching();
+      await link.handleOffer("sharer", "v=0");
+      await freeze(link);
+      await read(link, 200);
+      for (let i = 0; i < 4; i++) await read(link, 200);
+      expect(requestAgain).toHaveBeenCalledTimes(1);
+      for (let i = 0; i < 12; i++) await read(link, 200);
+      expect(requestAgain).toHaveBeenCalledTimes(2);
+    });
+
+    it("parar de assistir tira o aviso", async () => {
+      const link = watching();
+      await link.handleOffer("sharer", "v=0");
+      await freeze(link);
+      link.close("sharer");
+      expect(onMediaStatus).toHaveBeenLastCalledWith("sharer", "receiving");
+    });
+  });
+
   it("sem estatísticas devolve só o estado da conexão", async () => {
     const link = receiver();
     await link.handleOffer("sharer", "v=0");

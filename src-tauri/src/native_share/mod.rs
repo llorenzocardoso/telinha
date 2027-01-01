@@ -154,7 +154,7 @@ fn list_sources() -> Result<Vec<NativeSource>, String> {
 fn skip_window(window: &Window) -> bool {
     !geometry::offer_window(
         &window.title().unwrap_or_default(),
-        &window.app_name().unwrap_or_default(),
+        crate::capture::is_own_window(window),
         window.is_minimized().unwrap_or(false),
         window.width().unwrap_or(0),
         window.height().unwrap_or(0),

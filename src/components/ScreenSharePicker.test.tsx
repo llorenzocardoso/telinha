@@ -64,30 +64,8 @@ describe("ScreenSharePicker", () => {
         maxBitrate: 10_000_000,
         includeAudio: true,
         preferH264: true,
-        content: "motion",
       }),
     );
-  });
-
-  it("modo texto vai junto com a qualidade e fica salvo", async () => {
-    const onShare = vi.fn().mockResolvedValue(undefined);
-    render(<ScreenSharePicker onCancel={vi.fn()} onShare={onShare} />);
-    await waitFor(() => expect(mockedInvoke).toHaveBeenCalled());
-
-    fireEvent.click(screen.getByText("Texto"));
-    fireEvent.click(screen.getByRole("button", { name: /Escolher janela/ }));
-    await waitFor(() =>
-      expect(onShare).toHaveBeenCalledWith("screen:windows-picker", {
-        fps: 60,
-        maxWidth: 1920,
-        maxHeight: 1080,
-        maxBitrate: 10_000_000,
-        includeAudio: true,
-        preferH264: true,
-        content: "text",
-      }),
-    );
-    expect(localStorage.getItem("telinha-share-content")).toBe("text");
   });
 
   it("sai sem H.264 quando não há encoder por GPU", async () => {

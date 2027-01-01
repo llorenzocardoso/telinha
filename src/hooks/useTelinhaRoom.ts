@@ -29,7 +29,6 @@ import {
   shouldFallBackToWindowsPicker,
 } from "../media/nativeShare";
 import { NativePreview } from "../room/nativePreview";
-import type { ShareContent } from "../media/shareQuality";
 import { NativeSender } from "../room/nativeSender";
 import { ShareReceiver } from "../room/shareReceiver";
 import { ConnectionState } from "./connectionState";
@@ -39,7 +38,7 @@ import {
   type PeerHealthSample,
 } from "../room/connectionQuality";
 import { nextWatchAction } from "../lib/watch";
-import { PeerManager } from "../room/peerManager";
+import { PeerManager, type MediaDeliveryStatus } from "../room/peerManager";
 import { buildScreenShares } from "../room/screenShares";
 import type { CameraFeedInfo, RoomPerson, ScreenShareInfo } from "../room/types";
 import { ShareAudience } from "../room/shareAudience";
@@ -55,8 +54,6 @@ export interface ShareQuality {
   maxBitrate?: number;
   includeAudio: boolean;
   preferH264: boolean;
-  /** Texto preserva a nitidez; movimento (o padrão) preserva a fluidez. */
-  content?: ShareContent;
 }
 
 const E2E_MEDIA = import.meta.env.DEV && import.meta.env.VITE_E2E_MEDIA === "1";
@@ -363,6 +360,32 @@ export function useTelinhaRoom(
       remoteStreamsRef.current.set(peerId, streams);
       publishShares(localId);
     };
+    const showMediaStatus = (peerId: string, status: MediaDeliveryStatus) => {
+      recordDiagnostic("media-status", { peerId, status });
+      if (status === "receiving") {
+        setError((current) =>
+          [
+            MEDIA_RECOVERING_NETWORK,
+            MEDIA_RECOVERING_CODEC,
+            MEDIA_RECOVERING_FREEZE,
+            MEDIA_STALLED_NETWORK,
+            MEDIA_STALLED_CODEC,
+          ].includes(current ?? "")
+            ? null
+            : current,
+        );
+      } else if (status === "recovering-network") {
+        setError(MEDIA_RECOVERING_NETWORK);
+      } else if (status === "recovering-codec") {
+        setError(MEDIA_RECOVERING_CODEC);
+      } else if (status === "recovering-freeze") {
+        setError(MEDIA_RECOVERING_FREEZE);
+      } else if (status === "stalled-network") {
+        setError(MEDIA_STALLED_NETWORK);
+      } else {
+        setError(MEDIA_STALLED_CODEC);
+      }
+    };
     const peerManager = new PeerManager({
       localId,
       configuration: roomIceConfig(session),
@@ -396,32 +419,7 @@ export function useTelinhaRoom(
         }
       },
       onIceError: (details) => recordDiagnostic("ice-error", details),
-      onMediaStatus: (peerId, status) => {
-        recordDiagnostic("media-status", { peerId, status });
-        if (status === "receiving") {
-          setError((current) =>
-            [
-              MEDIA_RECOVERING_NETWORK,
-              MEDIA_RECOVERING_CODEC,
-              MEDIA_RECOVERING_FREEZE,
-              MEDIA_STALLED_NETWORK,
-              MEDIA_STALLED_CODEC,
-            ].includes(current ?? "")
-              ? null
-              : current,
-          );
-        } else if (status === "recovering-network") {
-          setError(MEDIA_RECOVERING_NETWORK);
-        } else if (status === "recovering-codec") {
-          setError(MEDIA_RECOVERING_CODEC);
-        } else if (status === "recovering-freeze") {
-          setError(MEDIA_RECOVERING_FREEZE);
-        } else if (status === "stalled-network") {
-          setError(MEDIA_STALLED_NETWORK);
-        } else {
-          setError(MEDIA_STALLED_CODEC);
-        }
-      },
+      onMediaStatus: showMediaStatus,
       onError: (message) => recordDiagnostic("peer-warning", { message }),
     });
     peerManagerRef.current = peerManager;
@@ -461,6 +459,13 @@ export function useTelinhaRoom(
       send: sendSignal,
       configuration: () => roomIceConfig(session),
       onStream: acceptRemoteStream,
+      onMediaStatus: showMediaStatus,
+      // Sair e voltar faz o transmissor oferecer de novo mesmo achando que a conexão está de pé,
+      // e funciona com versões antigas do app do outro lado.
+      requestAgain: (peerId) => {
+        sendSignal({ type: "watch-stopped", to: peerId });
+        sendSignal({ type: "watch-started", to: peerId });
+      },
       onConnectionState: (peerId, state) => {
         recordDiagnostic("native-share-receive-state", { peerId, state });
         if (state === "connected") {
@@ -1260,6 +1265,7 @@ export function useTelinhaRoom(
   const retryConnections = useCallback(async () => {
     setError(null);
     recordDiagnostic("manual-media-retry");
+    shareReceiverRef.current?.retryStalled();
     try {
       await peerManagerRef.current?.retryAll();
     } catch (cause) {

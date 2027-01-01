@@ -2,9 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   SHARE_PRESETS,
   bitrateFor,
-  contentHintFor,
   parseShareChoice,
-  parseShareContent,
   presetFor,
   serializeShareChoice,
   shareQualityFrom,
@@ -51,17 +49,7 @@ describe("shareQualityFrom", () => {
       maxBitrate: 10_000_000,
       includeAudio: true,
       preferH264: true,
-      content: "motion",
     });
-  });
-
-  it("modo texto preserva a nitidez; valor desconhecido continua em movimento", () => {
-    expect(parseShareContent("text")).toBe("text");
-    expect(parseShareContent(null)).toBe("motion");
-    expect(parseShareContent("x")).toBe("motion");
-    expect(contentHintFor("text")).toBe("detail");
-    expect(contentHintFor("motion")).toBe("motion");
-    expect(contentHintFor(undefined)).toBe("motion");
   });
 
   it("Original não limita largura nem altura", () => {

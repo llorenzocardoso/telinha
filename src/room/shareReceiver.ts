@@ -1,6 +1,7 @@
 import type { ClientSignal } from "../lib/protocol";
 import type { PeerHealthSample } from "./connectionQuality";
 import { InboundProgress } from "./inboundProgress";
+import type { MediaDeliveryStatus } from "./peerManager";
 
 export interface ShareReceiverOptions {
   send: (payload: ClientSignal) => void;
@@ -9,6 +10,19 @@ export interface ShareReceiverOptions {
   /** Chega a stream da live nativa de `peerId`. */
   onStream: (peerId: string, stream: MediaStream) => void;
   onConnectionState?: (peerId: string, state: RTCPeerConnectionState) => void;
+  /** A live travou: pede ao transmissor uma conexão nova (só ele oferece). */
+  requestAgain?: (peerId: string) => void;
+  onMediaStatus?: (peerId: string, status: MediaDeliveryStatus) => void;
+}
+
+/** Depois de pedir de novo, quanto esperar antes de dizer que não voltou. */
+const RECOVERY_TIMEOUT_MS = 8_000;
+/** Pedidos automáticos não se repetem antes disso: cada um refaz a conexão dos dois lados. */
+const RECOVERY_COOLDOWN_MS = 30_000;
+
+interface Recovery {
+  since: number;
+  reported: boolean;
 }
 
 interface Link {
@@ -21,6 +35,8 @@ interface Link {
   /** Bytes e instante da leitura anterior, para medir o bitrate recebido. */
   previous?: { bytes: number; at: number };
   inbound: InboundProgress;
+  /** Quadros decodificados na leitura anterior. */
+  frames: number;
 }
 
 /**
@@ -31,6 +47,9 @@ export class ShareReceiver {
   private readonly links = new Map<string, Link>();
   /** Candidatos que antecedem a oferta, por transmissor. */
   private readonly early = new Map<string, RTCIceCandidateInit[]>();
+  /** Lives travadas esperando voltar. Ficam fora do link, que é trocado na recuperação. */
+  private readonly recoveries = new Map<string, Recovery>();
+  private readonly requestedAt = new Map<string, number>();
 
   constructor(private readonly options: ShareReceiverOptions) {}
 
@@ -42,9 +61,15 @@ export class ShareReceiver {
     // Candidatos que chegaram antes da oferta entram na fila do novo link.
     const early = this.early.get(peerId) ?? [];
     // Uma oferta nova do mesmo transmissor (reconexão) começa do zero.
-    this.close(peerId);
+    this.closeLink(peerId);
     const pc = new RTCPeerConnection(this.options.configuration());
-    const link: Link = { pc, pending: [...early], remoteReady: false, inbound: new InboundProgress() };
+    const link: Link = {
+      pc,
+      pending: [...early],
+      remoteReady: false,
+      inbound: new InboundProgress(),
+      frames: 0,
+    };
     this.links.set(peerId, link);
 
     pc.onicecandidate = (event) => {
@@ -128,20 +153,25 @@ export class ShareReceiver {
           const bytes = Number(inbound.bytesReceived ?? 0);
           sample.bytesReceived = bytes;
           sample.framesDecoded = Number(inbound.framesDecoded ?? 0);
-          sample.packetLossPercent =
-            link.inbound.update(
-              new Map([
-                [
-                  String(inbound.id ?? inbound.ssrc),
-                  {
-                    packetsReceived: Number(inbound.packetsReceived ?? 0),
-                    packetsLost: Number(inbound.packetsLost ?? 0),
-                    bytesReceived: bytes,
-                    framesDecoded: sample.framesDecoded,
-                  },
-                ],
-              ]),
-            ).packetLossPercent ?? 0;
+          const progress = link.inbound.update(
+            new Map([
+              [
+                String(inbound.id ?? inbound.ssrc),
+                {
+                  packetsReceived: Number(inbound.packetsReceived ?? 0),
+                  packetsLost: Number(inbound.packetsLost ?? 0),
+                  bytesReceived: bytes,
+                  framesDecoded: sample.framesDecoded,
+                },
+              ],
+            ]),
+          );
+          sample.packetLossPercent = progress.packetLossPercent ?? 0;
+          // Uma oferta nova pode ter trocado o link enquanto as estatísticas vinham.
+          if (this.links.get(peerId) === link) {
+            this.evaluate(peerId, progress.frozen, sample.framesDecoded > link.frames);
+          }
+          link.frames = sample.framesDecoded;
           sample.codec = codecs.get(String(inbound.codecId));
           const now = Date.now();
           if (link.previous && now > link.previous.at) {
@@ -159,10 +189,51 @@ export class ShareReceiver {
       }
       samples.push(sample);
     }
+    this.reportStalled();
     return samples;
   }
 
+  /** "Tentar novamente": pede de novo, na hora, as lives que estão travadas. */
+  retryStalled(): void {
+    for (const peerId of [...this.recoveries.keys()]) this.startRecovery(peerId);
+  }
+
+  private evaluate(peerId: string, frozen: boolean, advanced: boolean): void {
+    if (advanced) {
+      if (this.recoveries.delete(peerId)) this.options.onMediaStatus?.(peerId, "receiving");
+      return;
+    }
+    if (!frozen || this.recoveries.has(peerId)) return;
+    const last = this.requestedAt.get(peerId);
+    if (last !== undefined && Date.now() - last < RECOVERY_COOLDOWN_MS) return;
+    this.startRecovery(peerId);
+  }
+
+  private startRecovery(peerId: string): void {
+    const now = Date.now();
+    this.recoveries.set(peerId, { since: now, reported: false });
+    this.requestedAt.set(peerId, now);
+    this.options.onMediaStatus?.(peerId, "recovering-freeze");
+    this.options.requestAgain?.(peerId);
+  }
+
+  /** Vale mesmo sem estatísticas: a conexão nova pode nem ter chegado. */
+  private reportStalled(): void {
+    for (const [peerId, recovery] of this.recoveries) {
+      if (recovery.reported || Date.now() - recovery.since < RECOVERY_TIMEOUT_MS) continue;
+      recovery.reported = true;
+      this.options.onMediaStatus?.(peerId, "stalled-codec");
+    }
+  }
+
   close(peerId: string): void {
+    this.requestedAt.delete(peerId);
+    // Parou de assistir (ou a live acabou): o aviso de travada sai junto.
+    if (this.recoveries.delete(peerId)) this.options.onMediaStatus?.(peerId, "receiving");
+    this.closeLink(peerId);
+  }
+
+  private closeLink(peerId: string): void {
     const link = this.links.get(peerId);
     this.early.delete(peerId);
     if (!link) return;
@@ -174,6 +245,8 @@ export class ShareReceiver {
   }
 
   closeAll(): void {
+    this.recoveries.clear();
+    this.requestedAt.clear();
     for (const peerId of [...this.links.keys()]) this.close(peerId);
     this.early.clear();
   }

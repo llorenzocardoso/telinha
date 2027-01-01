@@ -380,7 +380,7 @@ describe("PeerManager", () => {
     expect(onMediaStatus).toHaveBeenLastCalledWith("user-a", "receiving");
   });
 
-  it("preserva a resolução na live de texto e a fluidez no resto", async () => {
+  it("preserva a resolução com a tela parada e a fluidez no resto", async () => {
     const text = { kind: "video", contentHint: "detail" } as MediaStreamTrack;
     const camera = { kind: "video", contentHint: "" } as MediaStreamTrack;
     const streamOf = (track: MediaStreamTrack) => ({ getTracks: () => [track] }) as MediaStream;
@@ -390,6 +390,22 @@ describe("PeerManager", () => {
       (sender) => sender.applied[sender.applied.length - 1]?.degradationPreference,
     );
     expect(applied).toEqual(["maintain-resolution", "maintain-framerate"]);
+  });
+
+  it("acompanha a tela quando ela para ou volta a se mexer", async () => {
+    const track = { kind: "video", contentHint: "motion" } as MediaStreamTrack;
+    const peers = manager(() => ({ getTracks: () => [track] }) as MediaStream, "user-z");
+    await peers.offer("user-a");
+    const { applied } = created[0]!.senders[0]!;
+    const last = () => applied[applied.length - 1]?.degradationPreference;
+    await peers.collectHealth();
+    expect(last()).toBe("maintain-framerate");
+    track.contentHint = "detail";
+    await peers.collectHealth();
+    expect(last()).toBe("maintain-resolution");
+    const count = applied.length;
+    await peers.collectHealth();
+    expect(applied.length).toBe(count);
   });
 
   describe("teto de bitrate no relay", () => {

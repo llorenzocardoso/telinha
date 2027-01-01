@@ -50,7 +50,7 @@ const degradation = (page: Page) =>
       .map((sender) => [sender.track?.contentHint, sender.getParameters().degradationPreference]),
   );
 
-test("live de texto preserva a nitidez e a imagem travada se recupera sozinha", async ({ browser }) => {
+test("tela parada preserva a nitidez sozinha e a imagem travada se recupera sozinha", async ({ browser }) => {
   const contexts = await Promise.all([browser.newContext(), browser.newContext()]);
   const [a, b] = (await Promise.all(contexts.map((context) => context.newPage()))) as [Page, Page];
   await Promise.all([a, b].map((page) => page.addInitScript(PROBE)));
@@ -62,7 +62,6 @@ test("live de texto preserva a nitidez e a imagem travada se recupera sozinha", 
   await joinRoom(b, code!, "Bia", a);
 
   await a.getByRole("button", { name: /Compartilhar tela/ }).click();
-  await a.getByRole("radio", { name: "Texto" }).or(a.getByRole("button", { name: "Texto" })).click();
   await a.getByRole("button", { name: "Escolher janela" }).click();
   await expect(a.getByRole("button", { name: /Parar transmissão/ })).toBeVisible();
 
@@ -70,7 +69,17 @@ test("live de texto preserva a nitidez e a imagem travada se recupera sozinha", 
   const video = b.locator(".watch-pane video").first();
   const time = () => video.evaluate((element: HTMLVideoElement) => element.currentTime);
   await expect.poll(time).toBeGreaterThan(0);
-  await expect.poll(() => degradation(a)).toEqual([["detail", "maintain-resolution"]]);
+  await expect.poll(() => degradation(a)).toEqual([["motion", "maintain-framerate"]]);
+  const still = (on: boolean) =>
+    a.evaluate((value) => void (document.documentElement.dataset.e2eStill = value), on ? "1" : "0");
+  await still(true);
+  await expect
+    .poll(() => degradation(a), { timeout: 12_000 })
+    .toEqual([["detail", "maintain-resolution"]]);
+  await still(false);
+  await expect
+    .poll(() => degradation(a), { timeout: 12_000 })
+    .toEqual([["motion", "maintain-framerate"]]);
 
   // O decodificador trava: os dados continuam chegando, a imagem não anda.
   await b.evaluate(() => void ((window as unknown as Probe).__drop = true));

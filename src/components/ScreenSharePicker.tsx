@@ -12,16 +12,12 @@ import {
   type NativeSource,
 } from "../media/nativeShare";
 import {
-  CONTENT_HINTS,
-  CONTENT_KEY,
   FPS_HINTS,
   QUALITY_KEY,
-  SHARE_CONTENTS,
   SHARE_FPS,
   SHARE_HEIGHTS,
   SHARE_PRESETS,
   parseShareChoice,
-  parseShareContent,
   presetFor,
   serializeShareChoice,
   shareQualityFrom,
@@ -65,7 +61,6 @@ interface GpuEncodeInfo {
 export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps) {
   const nativeRuntime = isTauriRuntime();
   const [choice, setChoice] = useState(() => parseShareChoice(localStorage.getItem(QUALITY_KEY)));
-  const [content, setContent] = useState(() => parseShareContent(localStorage.getItem(CONTENT_KEY)));
   const [includeAudio, setIncludeAudio] = useState(
     () => localStorage.getItem(AUDIO_KEY) !== "0",
   );
@@ -123,7 +118,6 @@ export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps)
         shareQualityFrom(choice, {
           includeAudio,
           preferH264: Boolean(gpuInfo?.available),
-          content,
         }),
       );
     } catch (cause) {
@@ -186,25 +180,6 @@ export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps)
 
       {!choosingSource && (
         <>
-          {/* O envio nativo ainda não distingue: não oferecer o que ele não cumpre. */}
-          {!nativeReady && (
-            <section className="share-field">
-              <header>
-                <strong>O que você vai mostrar</strong>
-              </header>
-              <SegmentedControl
-                label="O que você vai mostrar"
-                value={content}
-                onChange={(next) => {
-                  setContent(next);
-                  localStorage.setItem(CONTENT_KEY, next);
-                }}
-                options={SHARE_CONTENTS}
-              />
-              <p className="share-hint">{CONTENT_HINTS[content]}</p>
-            </section>
-          )}
-
           <section className="share-field">
             <header>
               <strong>Atalhos rápidos</strong>
