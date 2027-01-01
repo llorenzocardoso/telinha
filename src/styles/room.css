@@ -53,15 +53,47 @@
   overflow-y: auto;
 }
 
-/* A lista de pessoas desce para baixo do palco em janela estreita. */
-@media (max-width: 760px) {
+/* Em janela estreita a lista fixada vira uma linha de pessoas, para o palco não encolher. */
+@media (max-width: 900px) {
   .room-body.has-people {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr) auto;
+    gap: var(--space-3);
   }
 
   .room-people {
-    max-height: 180px;
+    overflow: hidden;
+  }
+
+  .room-people .ui-participants {
+    padding: 0;
+    background: none;
+  }
+
+  .room-people .ui-participants-header {
+    display: none;
+  }
+
+  .room-people ul {
+    flex-direction: row;
+    gap: var(--space-2);
+    overflow-x: auto;
+  }
+
+  .room-people li {
+    max-width: 260px;
+    flex: none;
+    padding: 6px var(--space-4) 6px 6px;
+    border-radius: var(--radius-pill);
+    background: var(--surface-1);
+  }
+
+  .room-people li:has(.ui-button) {
+    padding-right: 6px;
+  }
+
+  .room-people .ui-participant-copy {
+    line-height: 1.2;
   }
 }
 
@@ -73,6 +105,166 @@
   border-radius: var(--radius-xl);
   background: var(--surface-1);
   overflow: hidden;
+}
+
+/* ---------- Palco sem nenhuma tela ---------- */
+
+/* Tudo se mede pelo palco, não pela janela: a lista ao lado muda o espaço que sobra. */
+.waiting {
+  display: flex;
+  width: 100%;
+  height: 100%;
+  container: waiting / size;
+}
+
+.waiting-inner {
+  --mascot: clamp(84px, min(48cqh, 36cqw), 280px);
+  display: flex;
+  width: 100%;
+  max-width: 720px;
+  max-height: 100%;
+  flex-direction: column;
+  margin: auto;
+  padding: var(--space-4) clamp(var(--space-4), 6cqw, var(--space-8));
+  overflow-y: auto;
+}
+
+.waiting-head {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.waiting-text {
+  min-width: 0;
+  padding-bottom: clamp(var(--space-3), 5cqh, var(--space-8));
+}
+
+.waiting-text h2 {
+  font-family: var(--font-display);
+  font-size: clamp(20px, min(6.2cqw, 11cqh), 40px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.08;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+}
+
+.waiting-text p {
+  max-width: 34ch;
+  margin-top: var(--space-3);
+  text-wrap: balance;
+  color: var(--muted);
+  font-size: clamp(14px, 2.6cqw, 17px);
+}
+
+/* Os pés encostam na barra: desconta a sobra embaixo do desenho. */
+.waiting-mascot {
+  width: var(--mascot);
+  margin-right: var(--space-4);
+  margin-bottom: calc(var(--mascot) * -0.0775);
+}
+
+.waiting-bars {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.waiting-bars > .ui-button {
+  align-self: flex-start;
+}
+
+.waiting-bar {
+  display: flex;
+  min-height: 58px;
+  align-items: center;
+  gap: var(--space-3);
+  padding: 8px;
+  border-radius: var(--radius-pill);
+  background: var(--bg);
+}
+
+.waiting-bar-content {
+  display: flex;
+  min-width: 0;
+  flex: 1;
+  align-items: center;
+  gap: var(--space-3);
+  padding-left: var(--space-1);
+}
+
+.waiting-bar-content strong,
+.waiting-link span {
+  overflow: hidden;
+  font-weight: var(--weight-medium);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.waiting-link {
+  display: flex;
+  min-width: 0;
+  padding-left: var(--space-3);
+  color: var(--muted);
+}
+
+.waiting-link b {
+  color: var(--text);
+  font-weight: var(--weight-semibold);
+}
+
+.waiting-bar .ui-button {
+  flex: none;
+}
+
+@container waiting (max-width: 460px) {
+  .waiting-link span {
+    display: none;
+  }
+}
+
+/* Palco em pé (celular): o texto em cima, a mascote embaixo, na barra. */
+@container waiting (max-width: 460px) and (min-height: 380px) {
+  .waiting-inner {
+    --mascot: clamp(120px, 42cqh, 210px);
+  }
+
+  .waiting-head {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 0;
+  }
+
+  .waiting-text h2 {
+    font-size: 28px;
+  }
+
+  .waiting-mascot {
+    align-self: flex-end;
+  }
+}
+
+/* Com várias lives a lista é o que importa: a mascote encolhe para tudo caber. */
+@container waiting (max-height: 480px) {
+  .waiting-inner:has(.waiting-bar + .waiting-bar) {
+    --mascot: clamp(72px, 30cqh, 130px);
+    padding-block: var(--space-2);
+  }
+
+  .waiting-inner:has(.waiting-bar + .waiting-bar) .waiting-text {
+    padding-bottom: var(--space-3);
+  }
+
+  .waiting-inner:has(.waiting-bar + .waiting-bar) .waiting-text p {
+    display: none;
+  }
+
+  .waiting-inner:has(.waiting-bar + .waiting-bar) .waiting-head {
+    flex-direction: row;
+    align-items: flex-end;
+  }
 }
 
 /* Avatares no cabeçalho; ao passar o mouse abre o cartão com nomes e quantidade. */

@@ -114,6 +114,15 @@ test("compartilha nos dois sentidos e não duplica ao sair e voltar", async ({ b
       }),
     )
     .toBe(true);
+  // Na janela padrão, com a lista de pessoas fixada, o palco não pode cortar o convite.
+  const desktop = a.viewportSize()!;
+  await a.setViewportSize({ width: 720, height: 580 });
+  await a.getByRole("button", { name: "Fixar a lista de pessoas na lateral" }).click();
+  await expect
+    .poll(() => a.locator(".waiting-inner").evaluate((box) => box.scrollHeight - box.clientHeight))
+    .toBe(0);
+  await a.getByRole("button", { name: "Soltar a lista de pessoas da lateral" }).click();
+  await a.setViewportSize(desktop);
   const code = (await a.getByTestId("room-code").textContent())?.trim();
   expect(code).toMatch(/^[A-Z0-9]{6}$/);
 

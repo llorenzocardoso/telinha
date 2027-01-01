@@ -528,44 +528,6 @@
 
 /* ---------- EmptyState ---------- */
 
-.ui-empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-3);
-  padding: var(--space-8) var(--space-6);
-  text-align: center;
-}
-
-.ui-empty-state-mascot {
-  width: clamp(110px, 26vh, 190px);
-  margin-bottom: var(--space-1);
-}
-
-.ui-empty-state strong {
-  color: var(--text);
-  font-family: var(--font-display);
-  font-size: clamp(18px, 3.2vw, 24px);
-  font-weight: var(--weight-semibold);
-  letter-spacing: -0.03em;
-  line-height: 1.2;
-  text-wrap: balance;
-}
-
-.ui-empty-state p {
-  max-width: 34ch;
-  color: var(--muted);
-  font-size: var(--text-md);
-  line-height: 1.45;
-}
-
-.ui-empty-state-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  justify-content: center;
-}
-
 /* ---------- ParticipantList ---------- */
 
 .ui-participants {
