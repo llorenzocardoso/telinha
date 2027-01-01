@@ -1,0 +1,19 @@
+{
+    "logs": [
+        {
+            "outputFile": "com.telinha.android.app-mergeDebugResources-20:/values-ml/values-ml.xml",
+            "map": [
+                {
+                    "source": "C:\\Users\\llore\\.gradle\\caches\\8.14\\transforms\\4201e34ce5702e366d8b6e3e97daf3e5\\transformed\\core-1.13.0\\res\\values-ml\\values-ml.xml",
+                    "from": {
+                        "startLines": "2,3,4,5,6,7,8,9",
+                        "startColumns": "4,4,4,4,4,4,4,4",
+                        "startOffsets": "55,157,260,362,466,569,670,792",
+                        "endColumns": "101,102,101,103,102,100,121,100",
+                        "endOffsets": "152,255,357,461,564,665,787,888"
+                    }
+                }
+            ]
+        }
+    ]
+}

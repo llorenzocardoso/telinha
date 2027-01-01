@@ -92,6 +92,31 @@ class MockPeerConnection {
   }
 }
 
+/** Uma live de 1080p saindo em 540p por falta de banda. */
+const limited = (availableKbps: number) =>
+  new Map<string, Record<string, unknown>>([
+    [
+      "pair",
+      {
+        type: "candidate-pair",
+        state: "succeeded",
+        nominated: true,
+        availableOutgoingBitrate: availableKbps * 1_000,
+      },
+    ],
+    ["source", { type: "media-source", trackIdentifier: "tela", height: 1080 }],
+    [
+      "out",
+      {
+        type: "outbound-rtp",
+        kind: "video",
+        mediaSourceId: "source",
+        frameHeight: 540,
+        qualityLimitationReason: "bandwidth",
+      },
+    ],
+  ]);
+
 describe("PeerManager", () => {
   let created: MockPeerConnection[];
 
@@ -392,14 +417,15 @@ describe("PeerManager", () => {
     expect(applied).toEqual(["maintain-resolution", "maintain-framerate"]);
   });
 
-  it("acompanha a tela quando ela para ou volta a se mexer", async () => {
-    const track = { kind: "video", contentHint: "motion" } as MediaStreamTrack;
+  it("na rede fraca, acompanha a tela quando ela para ou volta a se mexer", async () => {
+    const track = { kind: "video", id: "tela", contentHint: "motion" } as MediaStreamTrack;
     const peers = manager(() => ({ getTracks: () => [track] }) as MediaStream, "user-z");
     await peers.offer("user-a");
+    created[0]!.stats = limited(1_800);
     const { applied } = created[0]!.senders[0]!;
     const last = () => applied[applied.length - 1]?.degradationPreference;
     await peers.collectHealth();
-    expect(last()).toBe("maintain-framerate");
+    await vi.waitFor(() => expect(last()).toBe("maintain-framerate"));
     track.contentHint = "detail";
     await peers.collectHealth();
     expect(last()).toBe("maintain-resolution");
@@ -491,6 +517,59 @@ describe("PeerManager", () => {
 
       await peers.collectHealth();
       expect(lastBitrate(connection)).toBe(10_000_000);
+    });
+  });
+
+  describe("banda de quem transmite", () => {
+    const VIDEO_SDP = "v=0\r\na=rtpmap:96 VP8/90000\r\n";
+    const track = { kind: "video", id: "tela" } as MediaStreamTrack;
+    const stream = { getTracks: () => [track] } as MediaStream;
+    const remoteSdp = (index: number) => created[index]!.remoteDescription?.sdp;
+
+    it("começa a live perto da taxa final", async () => {
+      const peers = manager(() => stream);
+      await peers.offer("user-a");
+      await peers.handleDescription("user-a", "answer", VIDEO_SDP);
+      expect(remoteSdp(0)).toContain("a=fmtp:96 x-google-start-bitrate=4000");
+    });
+
+    it("não mexe na descrição de quem só assiste", async () => {
+      const peers = manager(() => null);
+      await peers.handleDescription("user-a", "offer", VIDEO_SDP);
+      expect(remoteSdp(0)).toBe(VIDEO_SDP);
+    });
+
+    it("com a internet no limite, quem chega começa com o que sobra", async () => {
+      const peers = manager(() => stream);
+      await peers.offer("user-a");
+      await peers.handleDescription("user-a", "answer", VIDEO_SDP);
+      created[0]!.stats = limited(1_800);
+      await peers.collectHealth();
+
+      await peers.offer("user-b");
+      await peers.handleDescription("user-b", "answer", VIDEO_SDP);
+      expect(remoteSdp(1)).toContain("x-google-start-bitrate=1800");
+
+      // Renegociar não pode mudar o valor da conexão que já existe.
+      await peers.offer("user-a");
+      await peers.handleDescription("user-a", "answer", VIDEO_SDP);
+      expect(remoteSdp(0)).toContain("x-google-start-bitrate=4000");
+    });
+
+    it("mantém a resolução escolhida até a rede apertar, e de novo quando ela volta", async () => {
+      const peers = manager(() => stream);
+      await peers.offer("user-a");
+      const { applied } = created[0]!.senders[0]!;
+      const last = () => applied[applied.length - 1]?.degradationPreference;
+      expect(last()).toBe("maintain-resolution");
+
+      created[0]!.stats = limited(1_800);
+      await peers.collectHealth();
+      await vi.waitFor(() => expect(last()).toBe("maintain-framerate"));
+
+      created[0]!.stats = limited(8_000);
+      await peers.collectHealth();
+      await vi.waitFor(() => expect(last()).toBe("maintain-resolution"));
     });
   });
 

@@ -33,8 +33,7 @@ export interface SharePreset {
 }
 
 /**
- * Os três atalhos equivalem exatamente aos presets antigos (standard, qhd e data), para
- * ninguém notar mudança de qualidade sem querer.
+ * Os três atalhos têm a resolução e os quadros dos presets antigos (standard, qhd e data).
  */
 export const SHARE_PRESETS: SharePreset[] = [
   { id: "balanced", label: "Equilibrado", height: 1080, fps: 60 },
@@ -46,8 +45,9 @@ export const SHARE_PRESETS: SharePreset[] = [
 const BITRATE: Record<ShareHeight, Record<ShareFps, number>> = {
   720: { 15: 2_000_000, 30: 4_000_000, 60: 6_000_000 },
   1080: { 15: 5_000_000, 30: 7_000_000, 60: 10_000_000 },
-  1440: { 15: 8_000_000, 30: 12_000_000, 60: 16_000_000 },
-  0: { 15: 12_000_000, 30: 18_000_000, 60: 24_000_000 },
+  1440: { 15: 8_000_000, 30: 14_000_000, 60: 20_000_000 },
+  // Uma tela 4K tem quatro vezes os pontos de 1080p.
+  0: { 15: 18_000_000, 30: 28_000_000, 60: 40_000_000 },
 };
 
 const WIDTH_FOR: Record<ShareHeight, number> = {

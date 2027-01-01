@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ShareQuality } from "../hooks/useTelinhaRoom";
 import { isTauriRuntime } from "../lib/runtime";
+import { encodesH264InHardware } from "../media/hardwareEncoder";
 import { ShareCancelledError } from "../media/displayShare";
 import {
   WINDOWS_PICKER_ID,
@@ -95,7 +96,9 @@ export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps)
 
   useEffect(() => {
     if (!nativeRuntime) {
-      setGpuInfo({ available: false, vendor: "browser", name: "" });
+      void encodesH264InHardware().then((available) =>
+        setGpuInfo({ available, vendor: "browser", name: "" }),
+      );
       return;
     }
     void invoke<GpuEncodeInfo>("gpu_encode_info")

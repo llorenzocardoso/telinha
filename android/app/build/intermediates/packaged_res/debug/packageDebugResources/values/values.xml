@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="fundo">#18181B</color>
+    <color name="ic_launcher_background">#fff</color>
+    <style name="Telinha" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@color/fundo</item>
+        <item name="android:colorAccent">#F4D31F</item>
+        <item name="android:windowLightStatusBar">false</item>
+    </style>
+</resources>
