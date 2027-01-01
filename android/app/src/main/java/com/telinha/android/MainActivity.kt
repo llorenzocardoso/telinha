@@ -68,13 +68,21 @@ class MainActivity : ComponentActivity() {
         }
 
     private val projections get() = getSystemService(MediaProjectionManager::class.java)
-    private val displays get() = getSystemService(DisplayManager::class.java)
+    // Do aplicativo, e não da tela: em segundo plano, a tela continua vendo as medidas de antes do giro.
+    private val displays get() = applicationContext.getSystemService(DisplayManager::class.java)
     private val rotation = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(id: Int) = Unit
         override fun onDisplayRemoved(id: Int) = Unit
         override fun onDisplayChanged(id: Int) {
-            if (id == Display.DEFAULT_DISPLAY) screenSize().let { engine?.resize(it.width, it.height) }
+            if (id == Display.DEFAULT_DISPLAY) followScreen()
         }
+    }
+
+    /** Quem compartilha um aplicativo só segue as medidas dele, e não as do celular. */
+    private var singleApp = false
+
+    private fun followScreen() {
+        if (!singleApp) screenSize().let { engine?.resize(it.width, it.height) }
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -236,11 +244,15 @@ class MainActivity : ComponentActivity() {
                     }
 
                     override fun onCapturedContentResize(width: Int, height: Int) {
-                        engine?.resize(width, height)
+                        val screen = screenSize()
+                        // No giro, o Android também avisa por aqui, às vezes com as medidas antigas.
+                        singleApp = setOf(width, height) != setOf(screen.width, screen.height)
+                        if (singleApp) engine?.resize(width, height) else followScreen()
                     }
                 }, main)
                 val live = ShareEngine(applicationContext, projection, options.copy(includeAudio = audio), ::send)
                 engine = live
+                singleApp = false
                 web.keepVisible = true
                 val size = screenSize()
                 val info = live.start(size.width, size.height)
