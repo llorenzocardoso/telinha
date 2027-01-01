@@ -4,7 +4,6 @@ export { Chip } from "./Chip";
 export { ConnectionIndicator } from "./ConnectionIndicator";
 export { Dialog } from "./Dialog";
 export { Dock } from "./Dock";
-export { EmptyState } from "./EmptyState";
 export { IconButton } from "./IconButton";
 export { LiveBadge, formatAirTime } from "./LiveBadge";
 export { ParticipantList, type ParticipantRow } from "./ParticipantList";

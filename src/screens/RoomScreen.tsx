@@ -44,13 +44,13 @@ import { VideoTile } from "../components/VideoTile";
 import { LiveControls } from "../components/LiveControls";
 import { SwitchSourceDialog } from "../components/SwitchSourceDialog";
 import { RoomLayout } from "../components/RoomLayout";
+import { WaitingBar, WaitingStage } from "../components/WaitingStage";
 import { describeParticipants } from "../room/participants";
 import {
   Avatar,
   Button,
   ConnectionIndicator,
   Dock,
-  EmptyState,
   IconButton,
   RoomCode,
 } from "../components/ui";
@@ -94,7 +94,6 @@ export function RoomScreen({
   trayStartRequest,
   onTrayStartHandled,
 }: RoomScreenProps) {
-  const [copied, setCopied] = useState(false);
   const [diagnosticsCopied, setDiagnosticsCopied] = useState(false);
   const [pickerOpen, setPickerOpen] = useState(false);
   const [cameraSettingsOpen, setCameraSettingsOpen] = useState(false);
@@ -473,16 +472,6 @@ export function RoomScreen({
     };
   }, []);
 
-  async function copyCode() {
-    try {
-      await invoke("copy_to_clipboard", { text: session.code });
-    } catch {
-      await navigator.clipboard.writeText(session.code);
-    }
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
-  }
-
   async function copyDiagnosticReport() {
     const text = copyDiagnostics();
     try {
@@ -791,46 +780,61 @@ export function RoomScreen({
       </span>
     </div>
   ) : remoteShares.length > 0 ? (
-    <EmptyState
+    <WaitingStage
       mood="happy"
       title={
         remoteShares.length === 1
-          ? `Tela de ${remoteShares[0]!.participantName}`
-          : `${remoteShares.length} transmissões ao vivo`
+          ? `${remoteShares[0]!.participantName} está ao vivo`
+          : `${remoteShares.length} telas ao vivo`
       }
-      hint="Escolha quem assistir aqui ou na lista ao lado."
-      actions={
-        <>
-          <Button variant="primary" onClick={() => watchOnly(remoteShares[0]!.participantIdentity)}>
-            Assistir
-          </Button>
-          {remoteShares.length > 1 && (
-            <Button variant="outline" onClick={watchAll}>
-              Ver lado a lado
+      hint={remoteShares.length === 1 ? "Entre para ver a tela." : "Escolha uma ou veja lado a lado."}
+    >
+      {remoteShares.map((share) => (
+        <WaitingBar
+          key={share.participantIdentity}
+          action={
+            <Button variant="primary" onClick={() => watchOnly(share.participantIdentity)}>
+              Assistir
             </Button>
-          )}
-        </>
-      }
-    />
+          }
+        >
+          <Avatar name={share.participantName} color={colorOf(share.participantIdentity)} live />
+          <strong>Tela de {share.participantName}</strong>
+        </WaitingBar>
+      ))}
+      {remoteShares.length > 1 && (
+        <Button variant="tonal" onClick={watchAll}>
+          Ver lado a lado
+        </Button>
+      )}
+    </WaitingStage>
   ) : (
-    <EmptyState
-      title="Ninguém transmitindo ainda"
-      hint="Mande o convite pra galera ou comece você mesmo pela barra abaixo."
-      actions={
-        <>
+    <WaitingStage
+      title={people.length > 1 ? "Quem mostra a tela?" : "Chama a galera"}
+      hint={
+        people.length > 1
+          ? "A sala está pronta. Falta alguém compartilhar."
+          : "Quem abrir este link chega direto na sua sala."
+      }
+    >
+      <WaitingBar
+        action={
           <Button
             variant="tonal"
-            icon={<Link strokeWidth={1.8} />}
+            icon={<Link strokeWidth={2} />}
             onClick={() => void copyWithToast(inviteLink(session.code), "Convite copiado")}
           >
             Copiar convite
           </Button>
-          <Button variant="ghost" onClick={() => void copyCode()}>
-            {copied ? "Copiado!" : "Copiar código"}
-          </Button>
-        </>
-      }
-    />
+        }
+      >
+        {/* Sem espaço, o endereço some e o código fica inteiro. */}
+        <span className="waiting-link">
+          <span>{inviteLink("").replace(/^https?:\/\//, "")}</span>
+          <b>{session.code}</b>
+        </span>
+      </WaitingBar>
+    </WaitingStage>
   );
 
   // A dock é igual nas duas telas: só o botão do meio troca de verbo.
