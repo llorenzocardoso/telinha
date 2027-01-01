@@ -45,7 +45,8 @@ interface LiveControlsProps {
   onToggleFullscreen: () => void;
   onToggleShare: () => void;
   /** Troca o que a live mostra sem encerrá-la; só aparece enquanto se transmite. */
-  onSwitchShare: () => void;
+  /** Ausente onde não há o que trocar (no celular só existe uma tela). */
+  onSwitchShare?: () => void;
   onToggleCamera: () => void;
   onStopWatching: () => void;
   onLeaveRoom: () => void;
@@ -137,7 +138,7 @@ export function LiveControls({
         onClick={onToggleShare}
       />
 
-      {isSharing && (
+      {isSharing && onSwitchShare && (
         <IconButton
           label="Trocar o que compartilha"
           icon={<RefreshCw aria-hidden="true" strokeWidth={1.8} />}

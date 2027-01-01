@@ -1,5 +1,4 @@
-import { invoke } from "@tauri-apps/api/core";
-import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import { invoke, listen } from "../lib/nativeBridge";
 import type { DiagnosticDetails } from "../lib/diagnostics";
 import type { ClientSignal } from "../lib/protocol";
 import type { ShareQuality } from "../hooks/useTelinhaRoom";
@@ -80,7 +79,7 @@ interface ViewerRoute {
  * de vida por espectador e a recuperação de conexões que caem.
  */
 export class NativeSender {
-  private unlisten: UnlistenFn[] = [];
+  private unlisten: (() => void)[] = [];
   private active = false;
   /** Espectadores com conexão aberta no Rust. */
   private readonly viewers = new Set<string>();

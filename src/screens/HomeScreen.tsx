@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createRoom, enterRoom, isValidRoomCode, type RoomSession } from "../lib/api";
 import { roomCodeFromInput } from "../lib/roomCode";
+import { isAndroidApp } from "../lib/androidBridge";
 import { isTauriRuntime } from "../lib/runtime";
 import { Mascot } from "../components/Mascot";
 import { Button } from "../components/ui";
@@ -197,7 +198,7 @@ export function HomeScreen({
         )}
 
         {!error && <p className="home-note">Sem conta. A imagem vai direto entre vocês.</p>}
-        {!isTauriRuntime() && (
+        {!isTauriRuntime() && !isAndroidApp() && (
           <p className="home-note">
             Usa Windows?{" "}
             <a href={RELEASES_URL} target="_blank" rel="noreferrer">

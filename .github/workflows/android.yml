@@ -1,0 +1,75 @@
+name: Android
+
+on:
+  push:
+    branches: [main]
+    paths: ["android/**", "scripts/android-smoke.mjs", ".github/workflows/android.yml"]
+  pull_request:
+    paths:
+      - "android/**"
+      - "scripts/android-smoke.mjs"
+      - "src/lib/androidBridge.ts"
+      - "src/room/nativeSender.ts"
+      - ".github/workflows/android.yml"
+
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  app:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: gradle/actions/setup-gradle@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm ci --prefix server && npm run build --prefix server
+
+      # Dois APKs: o que a pessoa instala (site publicado) e o do teste (servidor desta máquina).
+      - name: Compilar e testar
+        working-directory: android
+        run: |
+          ./gradlew :app:testDebugUnitTest :app:assembleDebug --console=plain
+          mkdir -p ../apk && cp app/build/outputs/apk/debug/app-arm64-v8a-debug.apk ../apk/telinha-teste-arm64.apk
+          ./gradlew :app:assembleDebug -PwebUrl=http://127.0.0.1:1420 --console=plain
+      - uses: actions/upload-artifact@v4
+        with:
+          name: telinha-android-teste
+          path: apk/
+
+      - name: Liberar KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules && sudo udevadm trigger --name-match=kvm
+      - name: Serviços
+        run: |
+          node server/dist/index.js > server.log 2>&1 &
+          VITE_API_URL=http://127.0.0.1:3001 VITE_E2E_MEDIA=1 npx vite --host 127.0.0.1 > vite.log 2>&1 &
+      - name: Compartilhar a tela do emulador
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: node scripts/android-smoke.mjs android/app/build/outputs/apk/debug/app-x86_64-debug.apk
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: android-smoke
+          path: |
+            test-results/android
+            *.log

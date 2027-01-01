@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import type { ShareQuality } from "../hooks/useTelinhaRoom";
+import { ANDROID_SCREEN_ID, isAndroidApp } from "../lib/androidBridge";
 import { isTauriRuntime } from "../lib/runtime";
 import { ShareCancelledError } from "../media/displayShare";
 import {
@@ -60,6 +61,7 @@ interface GpuEncodeInfo {
 
 export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps) {
   const nativeRuntime = isTauriRuntime();
+  const android = isAndroidApp();
   const [choice, setChoice] = useState(() => parseShareChoice(localStorage.getItem(QUALITY_KEY)));
   const [includeAudio, setIncludeAudio] = useState(
     () => localStorage.getItem(AUDIO_KEY) !== "0",
@@ -114,7 +116,7 @@ export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps)
     setError(null);
     try {
       await onShare(
-        nativeReady && source ? source.id : WINDOWS_PICKER_ID,
+        android ? ANDROID_SCREEN_ID : nativeReady && source ? source.id : WINDOWS_PICKER_ID,
         shareQualityFrom(choice, {
           includeAudio,
           preferH264: Boolean(gpuInfo?.available),
@@ -158,7 +160,7 @@ export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps)
           )}
           {!choosingSource && (
             <Button variant="primary" size="lg" disabled={sharing} onClick={() => void share()}>
-              {sharing ? "Abrindo..." : nativeReady ? "Compartilhar" : "Escolher janela"}
+              {sharing ? "Abrindo..." : nativeReady || android ? "Compartilhar" : "Escolher janela"}
             </Button>
           )}
         </>
@@ -225,9 +227,11 @@ export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps)
           </section>
 
           <Switch
-            label="Incluir som do computador"
+            label={android ? "Incluir som do celular" : "Incluir som do computador"}
             hint={
-              nativeReady
+              android
+                ? "O Android pede a permissão de microfone para isso. Alguns aplicativos não deixam gravar o som."
+                : nativeReady
                 ? "Tela: tudo menos o Discord. Janela: só o som desse aplicativo."
                 : nativeRuntime
                   ? "O Discord fica de fora quando está aberto."
@@ -268,7 +272,9 @@ export function ScreenSharePicker({ onCancel, onShare }: ScreenSharePickerProps)
 
       {!nativeReady && (
         <p className="share-note">
-          {nativeRuntime
+          {android
+            ? "O Android pede a sua permissão no próximo passo. Notificações e senhas que aparecerem na tela também vão para a live."
+            : nativeRuntime
             ? "O Windows mostra aplicativos e monitores no próximo passo."
             : "O navegador mostra abas, janelas e monitores no próximo passo."}
         </p>
