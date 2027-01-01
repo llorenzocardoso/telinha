@@ -494,6 +494,82 @@ describe("PeerManager", () => {
     });
   });
 
+  describe("banda de quem transmite", () => {
+    const VIDEO_SDP = "v=0\r\na=rtpmap:96 VP8/90000\r\n";
+    const track = { kind: "video", id: "tela" } as MediaStreamTrack;
+    const stream = { getTracks: () => [track] } as MediaStream;
+    const remoteSdp = (index: number) => created[index]!.remoteDescription?.sdp;
+
+    /** Uma live de 1080p saindo em 540p por falta de banda. */
+    const limited = (availableKbps: number) =>
+      new Map<string, Record<string, unknown>>([
+        [
+          "pair",
+          {
+            type: "candidate-pair",
+            state: "succeeded",
+            nominated: true,
+            availableOutgoingBitrate: availableKbps * 1_000,
+          },
+        ],
+        ["source", { type: "media-source", trackIdentifier: "tela", height: 1080 }],
+        [
+          "out",
+          {
+            type: "outbound-rtp",
+            kind: "video",
+            mediaSourceId: "source",
+            frameHeight: 540,
+            qualityLimitationReason: "bandwidth",
+          },
+        ],
+      ]);
+
+    it("começa a live perto da taxa final", async () => {
+      const peers = manager(() => stream);
+      await peers.offer("user-a");
+      await peers.handleDescription("user-a", "answer", VIDEO_SDP);
+      expect(remoteSdp(0)).toContain("a=fmtp:96 x-google-start-bitrate=4000");
+    });
+
+    it("não mexe na descrição de quem só assiste", async () => {
+      const peers = manager(() => null);
+      await peers.handleDescription("user-a", "offer", VIDEO_SDP);
+      expect(remoteSdp(0)).toBe(VIDEO_SDP);
+    });
+
+    it("com a internet no limite, quem chega começa com o que sobra", async () => {
+      const peers = manager(() => stream);
+      await peers.offer("user-a");
+      await peers.handleDescription("user-a", "answer", VIDEO_SDP);
+      created[0]!.stats = limited(1_800);
+      await peers.collectHealth();
+
+      await peers.offer("user-b");
+      await peers.handleDescription("user-b", "answer", VIDEO_SDP);
+      expect(remoteSdp(1)).toContain("x-google-start-bitrate=1800");
+
+      // Renegociar não pode mudar o valor da conexão que já existe.
+      await peers.offer("user-a");
+      await peers.handleDescription("user-a", "answer", VIDEO_SDP);
+      expect(remoteSdp(0)).toContain("x-google-start-bitrate=4000");
+    });
+
+    it("solta a resolução quando a banda volta e devolve a preferência", async () => {
+      const peers = manager(() => stream);
+      await peers.offer("user-a");
+      created[0]!.stats = limited(8_000);
+      const { applied } = created[0]!.senders[0]!;
+      const before = applied.length;
+      await peers.collectHealth();
+      await vi.waitFor(() => expect(applied.length).toBe(before + 2));
+      expect(applied.slice(before).map((item) => item.degradationPreference)).toEqual([
+        "maintain-resolution",
+        "maintain-framerate",
+      ]);
+    });
+  });
+
   it("conta candidatos por tipo e força relay no primeiro failed", async () => {
     const peers = manager(() => null, "user-z", vi.fn(), {
       iceServers: [{ urls: "turn:turn.example.com:3478", username: "user", credential: "pass" }],

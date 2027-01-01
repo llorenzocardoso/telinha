@@ -16,9 +16,9 @@ describe("atalhos", () => {
       ["Nítido", 1440, 60],
       ["Leve", 720, 30],
     ]);
-    // Os bitrates dos presets antigos: 10, 16 e 4 Mbps.
+    // Os limites dos três atalhos: 10, 20 e 4 Mbps.
     expect(bitrateFor(1080, 60)).toBe(10_000_000);
-    expect(bitrateFor(1440, 60)).toBe(16_000_000);
+    expect(bitrateFor(1440, 60)).toBe(20_000_000);
     expect(bitrateFor(720, 30)).toBe(4_000_000);
   });
 
@@ -59,7 +59,7 @@ describe("shareQualityFrom", () => {
     );
     expect(quality.maxWidth).toBe(0);
     expect(quality.maxHeight).toBeUndefined();
-    expect(quality.maxBitrate).toBe(24_000_000);
+    expect(quality.maxBitrate).toBe(40_000_000);
   });
 });
 

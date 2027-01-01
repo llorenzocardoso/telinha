@@ -2,8 +2,14 @@ import type { ClientSignal } from "../lib/protocol";
 import type { PeerHealthSample } from "./connectionQuality";
 import { InboundProgress, type InboundCounters } from "./inboundProgress";
 import { isRelayRoute, videoBitrateFor } from "./relay";
+import { withStartBitrate, withStereoAudio } from "./sdp";
+import { UplinkRecovery } from "./uplinkRecovery";
 
 const AUDIO_MAX_BITRATE = 320_000;
+/** Onde a live começa: abre em 1080p, e numa rede de 1,5 Mb/s a estimativa desce em segundos. */
+const START_KBPS = 4_000;
+/** Tempo para o navegador notar uma mudança antes de ela ser desfeita. */
+const UPLINK_STEP_MS = 150;
 
 interface PeerEntry {
   connection: RTCPeerConnection;
@@ -25,6 +31,11 @@ interface PeerEntry {
   lastMediaStatus?: MediaDeliveryStatus;
   /** Leituras anteriores das faixas recebidas, para medir o agora e notar imagem travada. */
   inbound: InboundProgress;
+  uplink: UplinkRecovery;
+  /** Banda que sobra para este espectador, quando é ela que limita a imagem. */
+  limitedKbps?: number;
+  /** Fixa durante a conexão: mudar o valor numa renegociação zera a estimativa de banda. */
+  startKbps?: number;
   localIceCandidates: number;
   remoteIceCandidates: number;
   localCandidateTypes: Record<string, number>;
@@ -118,8 +129,8 @@ export class PeerManager {
     entry.makingOffer = true;
     try {
       const offer = await entry.connection.createOffer({ iceRestart });
-      await entry.connection.setLocalDescription(offer);
-      if (offer.sdp) this.options.send({ type: "offer", to: peerId, sdp: offer.sdp });
+      const sdp = await applyLocal(entry.connection, offer);
+      if (sdp) this.options.send({ type: "offer", to: peerId, sdp });
       await this.applyBitrate(entry);
     } finally {
       entry.makingOffer = false;
@@ -139,7 +150,7 @@ export class PeerManager {
     entry.settingRemoteAnswer = type === "answer";
     try {
       if (offerCollision) await peer.setLocalDescription({ type: "rollback" });
-      await peer.setRemoteDescription({ type, sdp });
+      await peer.setRemoteDescription({ type, sdp: this.tuneRemote(peerId, entry, sdp) });
     } finally {
       entry.settingRemoteAnswer = false;
     }
@@ -148,9 +159,8 @@ export class PeerManager {
 
     if (type === "offer") {
       this.syncLocalTracks(peerId, peer, entry.forceVp8);
-      const answer = await peer.createAnswer();
-      await peer.setLocalDescription(answer);
-      if (answer.sdp) this.options.send({ type: "answer", to: peerId, sdp: answer.sdp });
+      const answer = await applyLocal(peer, await peer.createAnswer());
+      if (answer) this.options.send({ type: "answer", to: peerId, sdp: answer });
     } else {
       await this.applyBitrate(entry);
       if (entry.renegotiateOnStable && peer.signalingState === "stable") {
@@ -268,12 +278,68 @@ export class PeerManager {
         sample.remoteRelayCandidates = entry.remoteCandidateTypes.relay ?? 0;
         sample.iceTransportPolicy = entry.connection.getConfiguration?.().iceTransportPolicy ?? "all";
         await this.trackRelayRoute(entry, sample);
+        // Leva uma fração de segundo; a leitura de saúde não espera por ela.
+        void this.recoverUplink(entry, reports);
         await this.trackShareHint(entry);
         this.evaluateMedia(peerId, entry, sample, inbound.frozen);
         return sample;
       }),
     );
     return samples.filter((sample): sample is PeerHealthSample => sample !== null);
+  }
+
+  /** O vídeo da tela que está indo para este espectador, se houver. */
+  private shareSender(entry: PeerEntry): RTCRtpSender | undefined {
+    const share = this.options.getShareStream()?.getTracks().find((track) => track.kind === "video");
+    return share && entry.connection.getSenders().find((sender) => sender.track === share);
+  }
+
+  private shareCapBps(entry: PeerEntry, track: MediaStreamTrack): number {
+    return videoBitrateFor(
+      this.options.getVideoBitrate(track),
+      this.options.getRelayCapKbps?.(),
+      entry.relayRoute,
+    );
+  }
+
+  /** Quem transmite a tela começa perto da taxa final, e não em 300 kbit/s. */
+  private tuneRemote(peerId: string, entry: PeerEntry, sdp: string): string {
+    const share = this.options.getShareStream()?.getTracks().find((track) => track.kind === "video");
+    if (!share || !this.options.shouldSendTo(peerId)) return sdp;
+    if (entry.startKbps === undefined) {
+      const capKbps = this.shareCapBps(entry, share) / 1_000;
+      // Com a internet já no limite, quem chega não pode atropelar quem está assistindo.
+      const tight = [...this.peers.values()].flatMap((peer) => peer.limitedKbps ?? []);
+      entry.startKbps = Math.max(300, Math.round(Math.min(START_KBPS, capKbps * 0.6, ...tight)));
+    }
+    return withStartBitrate(sdp, entry.startKbps);
+  }
+
+  /** Tira a live da qualidade baixa em que ela fica presa depois de uma oscilação da rede. */
+  private async recoverUplink(entry: PeerEntry, reports: RTCStatsReport): Promise<void> {
+    const sender = this.shareSender(entry);
+    entry.limitedKbps = undefined;
+    if (!sender?.track) return;
+    const maxBitrate = this.shareCapBps(entry, sender.track);
+    const sample = readUplink(reports, sender.track.id);
+    if (!sample) return;
+    if (sample.limited) entry.limitedKbps = sample.availableKbps;
+    const action = entry.uplink.next({ ...sample, maxKbps: maxBitrate / 1_000 }, Date.now());
+    if (!action) return;
+    try {
+      if (action === "probe") {
+        // Subir o teto de uma vez faz o Chromium medir a banda de novo.
+        await updateEncoding(sender, (params) => params.encodings.forEach((item) => (item.maxBitrate = maxBitrate / 2)));
+      } else {
+        // Trocar a preferência descarta a redução de resolução acumulada.
+        await updateEncoding(sender, (params) => (params.degradationPreference = "maintain-resolution"));
+      }
+      await new Promise((resolve) => setTimeout(resolve, UPLINK_STEP_MS));
+    } catch {
+      // Sem suporte, a live segue como estava.
+    } finally {
+      if (entry.connection.connectionState !== "closed") await this.applyBitrate(entry);
+    }
   }
 
   /** Só reaplica o bitrate quando a rota realmente troca de direta para relay, ou o contrário. */
@@ -317,6 +383,7 @@ export class PeerManager {
       mediaFailureReported: false,
       forceVp8: false,
       inbound: new InboundProgress(),
+      uplink: new UplinkRecovery(),
       relayRoute: false,
       localIceCandidates: 0,
       remoteIceCandidates: 0,
@@ -529,6 +596,56 @@ export class PeerManager {
     entry.lastMediaStatus = status;
     this.options.onMediaStatus(peerId, status);
   }
+}
+
+/** Aplica a descrição local com o som em estéreo; se o navegador recusar a edição, usa a original. */
+async function applyLocal(
+  peer: RTCPeerConnection,
+  description: RTCSessionDescriptionInit,
+): Promise<string | undefined> {
+  const { type, sdp } = description;
+  const stereo = sdp && withStereoAudio(sdp);
+  if (stereo && stereo !== sdp) {
+    try {
+      await peer.setLocalDescription({ type, sdp: stereo });
+      return stereo;
+    } catch {
+      // Segue com a descrição do próprio navegador.
+    }
+  }
+  await peer.setLocalDescription(description);
+  return sdp;
+}
+
+async function updateEncoding(
+  sender: RTCRtpSender,
+  change: (params: RTCRtpSendParameters) => void,
+): Promise<void> {
+  const params = sender.getParameters();
+  change(params);
+  await sender.setParameters(params);
+}
+
+function readUplink(reports: RTCStatsReport, trackId: string) {
+  let availableKbps: number | undefined;
+  let limited = false;
+  let sentHeight = 0;
+  let sourceHeight = 0;
+  reports.forEach((report) => {
+    if (report.type === "candidate-pair" && report.state === "succeeded" && report.nominated) {
+      if (typeof report.availableOutgoingBitrate === "number") {
+        availableKbps = report.availableOutgoingBitrate / 1_000;
+      }
+    }
+    if (report.type !== "outbound-rtp" || report.kind !== "video") return;
+    const source = typeof report.mediaSourceId === "string" ? reports.get(report.mediaSourceId) : null;
+    if (source?.trackIdentifier !== trackId) return;
+    limited = report.qualityLimitationReason === "bandwidth";
+    sentHeight = Number(report.frameHeight ?? 0);
+    sourceHeight = Number(source.height ?? 0);
+  });
+  if (availableKbps === undefined || !sentHeight) return null;
+  return { availableKbps, limited, downscaled: sentHeight < sourceHeight - 8 };
 }
 
 function readInboundVideo(reports: RTCStatsReport): Map<string, InboundCounters> {

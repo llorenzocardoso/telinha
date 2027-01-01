@@ -23,6 +23,8 @@ export default defineConfig(({ command, mode }) => {
   return {
     plugins: [react()],
     clearScreen: false,
+    // Sem isto a busca por dependências entra em src-tauri/target e o servidor leva minutos para abrir.
+    optimizeDeps: { entries: ["index.html"] },
     server: {
       port: 1420,
       strictPort: true,
