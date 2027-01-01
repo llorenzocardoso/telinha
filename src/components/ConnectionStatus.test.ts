@@ -16,4 +16,19 @@ describe("ConnectionStatus", () => {
     expect(html).toContain("Falha de rede");
     expect(html).toContain("Copiar diagnóstico");
   });
+
+  it("não pede nada à pessoa enquanto o app se recupera sozinho", () => {
+    const html = renderToStaticMarkup(
+      createElement(ErrorNotice, {
+        error: "A imagem travou. Tentando recuperar...",
+        recovering: true,
+        copied: false,
+        onCopy: vi.fn(),
+        onRetry: vi.fn(),
+      }),
+    );
+    expect(html).toContain("A imagem travou. Tentando recuperar...");
+    expect(html).toContain('role="status"');
+    expect(html).not.toContain("<button");
+  });
 });

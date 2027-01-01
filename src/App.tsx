@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
 import { ClosePrompt } from "./components/ClosePrompt";
 import { UpdatePrompt } from "./components/UpdatePrompt";
+import { Button } from "./components/ui";
 import { createRoom, enterRoom, fetchAppConfig, leaveRoomSession, type RoomSession } from "./lib/api";
 import { APP_VERSION } from "./lib/protocol";
 import { decideUpdate, findAvailableUpdate, installAvailableUpdate } from "./lib/updates";
@@ -376,12 +377,12 @@ function App() {
         {`Você já está em ${session.code}. Confirmar troca para a sala ${pendingInvite.code} como ${displayName(pendingInvite.name)}.`}
       </p>
       <div className="notice-actions">
-        <button type="button" className="btn btn-secondary" onClick={() => setPendingInvite(null)}>
+        <Button variant="outline" onClick={() => setPendingInvite(null)}>
           Agora não
-        </button>
-        <button type="button" className="btn btn-primary" onClick={() => void acceptInvite(pendingInvite)}>
+        </Button>
+        <Button variant="primary" onClick={() => void acceptInvite(pendingInvite)}>
           Entrar
-        </button>
+        </Button>
       </div>
     </div>
   ) : null;

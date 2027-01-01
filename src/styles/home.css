@@ -1,229 +1,203 @@
-/* Tela inicial — seção 2.2 do plano. */
+/* Tela inicial: a mascote em pé no campo do nome. */
 
 .screen.home {
   display: flex;
   height: 100%;
-  align-items: center;
-  justify-content: center;
   padding: var(--space-6);
   overflow-y: auto;
   background: var(--bg);
 }
 
 .home-shell {
+  --mascot: clamp(130px, 40vh, 250px);
+  --gap: var(--space-4);
   display: flex;
   width: 100%;
-  max-width: 560px;
+  max-width: 640px;
   flex-direction: column;
-  gap: var(--space-6);
+  gap: var(--gap);
+  margin: auto;
 }
 
 .home-head {
   display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--space-2);
-  text-align: center;
+  align-items: flex-end;
+  justify-content: space-between;
 }
 
-/* O nome do app em mono: é a marca, não um título qualquer. */
+.home-head > div {
+  padding-bottom: var(--space-6);
+}
+
 .home-head h1 {
-  color: var(--text);
-  font-family: var(--font-mono);
-  font-size: 30px;
-  font-weight: var(--weight-medium);
-  letter-spacing: -0.02em;
+  font-family: var(--font-display);
+  font-size: clamp(38px, 9vw, 62px);
+  font-weight: 800;
+  letter-spacing: -0.05em;
+  line-height: 1;
 }
 
 .home-head p {
-  color: var(--muted);
-  font-size: var(--text-md);
+  margin-top: var(--space-3);
+  font-size: 17px;
+  font-weight: var(--weight-medium);
 }
 
-.home-name {
+/* Desce até os pés encostarem no campo: o vão, o rótulo do campo e a sobra do próprio desenho. */
+.home-mascot {
+  width: var(--mascot);
+  margin-right: var(--space-3);
+  margin-bottom: calc(-1 * (var(--gap) + 26px + var(--mascot) * 0.0775));
+  pointer-events: none;
+}
+
+.home-field {
   display: flex;
+  min-width: 0;
+  flex: 1;
   flex-direction: column;
-  gap: var(--space-2);
 }
 
-.home-name > span {
-  color: var(--faint);
+.home-field > span {
+  height: 26px;
+  padding-left: var(--space-5);
+  color: var(--muted);
   font-size: var(--text-xs);
-  text-transform: uppercase;
-  letter-spacing: 0.08em;
+  font-weight: var(--weight-semibold);
 }
 
-.home-name input,
-.home-join input {
-  height: var(--control-lg);
-  padding: 0 var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-3);
+.home-field input {
+  width: 100%;
+  height: 52px;
+  padding: 0 var(--space-5);
+  border: 2px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--bg);
   color: var(--text);
   font-family: inherit;
-  font-size: var(--text-md);
-  transition: border-color 0.15s ease, background 0.15s ease;
+  font-size: 16px;
+  font-weight: var(--weight-medium);
+  transition: border-color 0.15s ease;
 }
 
-.home-join input {
-  font-family: var(--font-mono);
-  letter-spacing: 0.1em;
-  text-transform: uppercase;
-}
-
-.home-name input::placeholder,
-.home-join input::placeholder {
+.home-field input::placeholder {
   color: var(--faint);
-  font-family: var(--font-sans);
+  font-weight: 400;
   letter-spacing: normal;
   text-transform: none;
 }
 
-.home-name input:focus,
-.home-join input:focus {
-  border-color: var(--text-2);
-  outline: none;
-  background: var(--surface-4);
+.home-field input:hover:not(:disabled) {
+  border-color: var(--faint);
 }
 
-.home-name input:disabled,
-.home-join input:disabled {
+.home-field input:focus {
+  border-color: var(--focus-ring);
+  outline: none;
+}
+
+.home-field input:disabled {
   opacity: 0.55;
 }
 
-/* Blocos, não linhas: a separação vem das camadas de cinza. */
-.home-cards {
-  display: grid;
-  gap: var(--space-4);
-  grid-template-columns: 1fr 1fr;
+.home-shell .ui-button.is-lg {
+  height: 52px;
+  font-size: 16px;
 }
 
-.home-card {
+.home-join {
   display: flex;
-  flex-direction: column;
+  align-items: flex-end;
   gap: var(--space-3);
-  padding: var(--space-5);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  background: var(--surface-1);
 }
 
-.home-card.is-primary {
-  border-color: transparent;
-  background: var(--surface-2);
-}
-
-/* Convite aberto por link: o cartão de entrar ganha o contorno claro e o botão primário. */
-.home-card.is-invited {
-  border-color: var(--text-2);
-  background: var(--surface-2);
+.home-join input:not(:placeholder-shown) {
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
 }
 
 .home-invite {
   display: flex;
   align-items: center;
   gap: var(--space-4);
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  padding: var(--space-3) var(--space-3) var(--space-3) var(--space-5);
+  border-radius: var(--radius-xl);
+  background: var(--surface-1);
 }
 
 .home-invite p {
   flex: 1;
-  color: var(--text-2);
+  color: var(--muted);
   font-size: var(--text-sm);
-  line-height: 1.45;
 }
 
 .home-invite strong {
   color: var(--text);
-  font-weight: var(--weight-medium);
+  font-weight: var(--weight-semibold);
 }
 
 .home-invite-dismiss {
+  min-height: 36px;
   flex-shrink: 0;
-  padding: var(--space-1) var(--space-2);
+  padding: 0 var(--space-4);
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: none;
   color: var(--muted);
   font: inherit;
   font-size: var(--text-sm);
+  font-weight: var(--weight-medium);
   cursor: pointer;
 }
 
 .home-invite-dismiss:hover {
+  background: var(--tonal);
   color: var(--text);
 }
 
-.home-card h2 {
-  color: var(--text);
-  font-size: var(--text-lg);
-  font-weight: var(--weight-medium);
-}
-
-.home-card p {
-  flex: 1;
-  color: var(--muted);
-  font-size: var(--text-sm);
-  line-height: 1.45;
-}
-
-.home-card .ui-button {
-  margin-top: auto;
-}
-
-.home-join {
-  display: flex;
-  flex: 1;
-  flex-direction: column;
-  gap: var(--space-3);
-}
-
-.home-hint {
+.home-hint,
+.home-note {
   color: var(--muted);
   font-size: var(--text-sm);
   text-align: center;
 }
 
 .home-error {
-  padding: var(--space-3) var(--space-4);
-  border: 1px solid var(--live);
-  border-radius: var(--radius-md);
-  background: var(--live-bg);
-  color: var(--text);
-  font-size: var(--text-sm);
+  padding: var(--space-3) var(--space-5);
+  border: 2px solid var(--live-text);
+  border-radius: var(--radius-xl);
+  color: var(--live-text);
+  font-size: var(--text-md);
+  font-weight: var(--weight-medium);
 }
 
-.home-note {
-  color: var(--faint);
-  font-size: var(--text-xs);
-  text-align: center;
-}
-
-/* Na janela estreita os dois cartões empilham. */
 @media (max-width: 520px) {
-  .home-cards {
-    grid-template-columns: 1fr;
+  .screen.home {
+    padding: var(--space-5);
   }
-}
 
-/* Janela baixa: menos folga entre os blocos. */
-@media (max-height: 540px) {
   .home-shell {
-    gap: var(--space-4);
+    --mascot: clamp(110px, 34vw, 150px);
+  }
+
+  .home-head p {
+    max-width: 14ch;
+  }
+
+  .home-join {
+    flex-direction: column;
+    align-items: stretch;
   }
 }
 
-/* O ícone do app acima do nome; o texto do título já diz "Telinha", então a imagem é decorativa. */
-.home-logo {
-  width: 72px;
-  height: 72px;
-  margin-bottom: var(--space-2);
-  border-radius: 18px;
-  box-shadow: var(--shadow-dock);
-  user-select: none;
-  -webkit-user-drag: none;
+/* Janela baixa: menos folga e mascote menor. */
+@media (max-height: 560px) {
+  .screen.home {
+    padding-block: var(--space-4);
+  }
+
+  .home-shell {
+    --mascot: 150px;
+    --gap: var(--space-3);
+  }
 }

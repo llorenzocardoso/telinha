@@ -1,3 +1,6 @@
+import { Mascot } from "./Mascot";
+import { Button } from "./ui";
+
 interface UpdatePromptProps {
   required: boolean;
   version: string;
@@ -24,6 +27,7 @@ export function UpdatePrompt({
   return (
     <div className="update-overlay" role="dialog" aria-modal="true" aria-labelledby="update-title">
       <div className="notice update-prompt">
+        <Mascot mood={error ? "error" : updating ? "wait" : "happy"} className="update-mascot" />
         <strong id="update-title">
           {required ? "Atualização obrigatória" : "Nova versão do Telinha"}
         </strong>
@@ -42,13 +46,13 @@ export function UpdatePrompt({
         {error && <p className="update-error">{error}</p>}
         <div className="notice-actions">
           {!required && (
-            <button type="button" className="btn btn-secondary" onClick={onLater} disabled={updating}>
+            <Button variant="outline" onClick={onLater} disabled={updating}>
               Depois
-            </button>
+            </Button>
           )}
-          <button type="button" className="btn btn-primary" onClick={onUpdate} disabled={updating}>
+          <Button variant="primary" onClick={onUpdate} disabled={updating}>
             {web ? "Recarregar" : updating ? "Atualizando..." : "Atualizar agora"}
-          </button>
+          </Button>
         </div>
       </div>
     </div>

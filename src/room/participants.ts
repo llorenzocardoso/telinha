@@ -1,3 +1,4 @@
+import { personColors } from "./personColor";
 import type { RoomPerson } from "./types";
 
 export interface ParticipantState {
@@ -15,6 +16,8 @@ export interface ParticipantState {
   watchable: boolean;
   /** Já estou assistindo esta pessoa. */
   watching: boolean;
+  /** A cor da pessoa na sala, igual para todo mundo. */
+  color?: string;
 }
 
 interface DescribeInput {
@@ -36,7 +39,9 @@ export function describeParticipants(input: DescribeInput): ParticipantState[] {
   let local: ParticipantState | null = null;
   const others: ParticipantState[] = [];
 
-  for (const person of input.people) {
+  const people = [...input.people];
+  const colors = personColors(people.map((person) => person.identity));
+  for (const person of people) {
     const isLocal = person.identity === input.localId;
     const state: ParticipantState = {
       id: person.identity,
@@ -48,6 +53,7 @@ export function describeParticipants(input: DescribeInput): ParticipantState[] {
       // Só dá para assistir quem transmite, está conectado e não sou eu.
       watchable: !isLocal && person.isSharing && person.connected,
       watching: watching.has(person.identity),
+      color: colors.get(person.identity),
     };
     if (isLocal) local = state;
     else others.push(state);

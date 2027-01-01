@@ -78,6 +78,10 @@ const MEDIA_STALLED_NETWORK =
   "A rede não entregou o vídeo. Tente novamente; algumas redes exigem um servidor TURN.";
 const MEDIA_STALLED_CODEC =
   "O vídeo chegou, mas não pôde ser decodificado. Tente novamente ou use uma qualidade menor.";
+/** O app já está se recuperando: a tela avisa, mas não pede nada à pessoa. */
+export function isRecoveringMessage(message: string): boolean {
+  return [MEDIA_RECOVERING_NETWORK, MEDIA_RECOVERING_FREEZE, MEDIA_RECOVERING_CODEC].includes(message);
+}
 const WATCH_FAILED_MESSAGE = "A live não chegou. Tente assistir de novo.";
 const WATCH_CHECK_MS = 1_000;
 const SIGNAL_PING_MS = 20_000;

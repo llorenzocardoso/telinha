@@ -2,8 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { createRoom, enterRoom, isValidRoomCode, type RoomSession } from "../lib/api";
 import { roomCodeFromInput } from "../lib/roomCode";
 import { isTauriRuntime } from "../lib/runtime";
+import { Mascot } from "../components/Mascot";
 import { Button } from "../components/ui";
-import logo from "../assets/telinha-logo.svg";
 
 const NAME_KEY = "telinha-display-name";
 const RELEASES_URL = "https://github.com/llorenzocardoso/telinha/releases/latest";
@@ -17,7 +17,7 @@ export interface HomeInvite {
 interface HomeScreenProps {
   onJoin: (session: RoomSession) => void;
   error?: string | null;
-  /** Convite aberto por link: preenche o código e destaca o cartão de entrar. */
+  /** Convite aberto por link: preenche o código e destaca o botão de entrar. */
   invite?: HomeInvite | null;
   onDismissInvite?: () => void;
   joining?: boolean;
@@ -104,29 +104,59 @@ export function HomeScreen({
     }
   }
 
+  const createButton = (
+    <Button
+      key="create"
+      variant={invite ? "outline" : "primary"}
+      size="lg"
+      block
+      disabled={busy || !nickname}
+      onClick={() => void handleCreate()}
+    >
+      {operation === "create" ? "Abrindo sala..." : "Criar sala"}
+    </Button>
+  );
+
+  const joinForm = (
+    <form key="join" className="home-join" onSubmit={handleJoin}>
+      <label className="home-field">
+        <span>Código ou link do convite</span>
+        <input
+          type="text"
+          placeholder="Cole aqui o convite que você recebeu"
+          value={code}
+          autoComplete="off"
+          spellCheck={false}
+          disabled={busy}
+          onChange={(event) => setCode(roomCodeFromInput(event.target.value))}
+        />
+      </label>
+      <Button
+        ref={joinButton}
+        type="submit"
+        variant={invite ? "primary" : "tonal"}
+        size="lg"
+        disabled={busy || !codeReady || !nickname}
+      >
+        {operation === "join" || joining ? "Entrando..." : "Entrar na sala"}
+      </Button>
+    </form>
+  );
+
   return (
     <main className="screen home">
       <div className="home-shell">
         <header className="home-head">
-          <img className="home-logo" src={logo} alt="" width={72} height={72} />
-          <h1>Telinha</h1>
-          <p>Compartilhe sua tela em segundos.</p>
+          <div>
+            <h1>telinha</h1>
+            <p>Todo mundo na mesma tela.</p>
+          </div>
+          {/* A TV fica em pé na borda do campo do nome. */}
+          <Mascot mood={error ? "error" : busy ? "wait" : "normal"} className="home-mascot" />
         </header>
 
-        {invite && (
-          <div className="home-invite" role="status">
-            <p>
-              Você foi convidado para a sala <strong>{invite.code}</strong>. Confira seu nome e
-              clique em <strong>Entrar na sala</strong>.
-            </p>
-            <button type="button" className="home-invite-dismiss" onClick={onDismissInvite}>
-              Ignorar
-            </button>
-          </div>
-        )}
-
         {/* Uma faixa única: o mesmo nome serve para criar e para entrar. */}
-        <label className="home-name">
+        <label className="home-field">
           <span>Seu nome</span>
           <input
             ref={nameInput}
@@ -140,54 +170,20 @@ export function HomeScreen({
           />
         </label>
 
-        <div className="home-cards">
-          {/* Com convite, o destaque passa para o cartão de entrar. */}
-          <section
-            className={invite ? "home-card" : "home-card is-primary"}
-            aria-labelledby="home-create"
-          >
-            <h2 id="home-create">Criar sala</h2>
-            <p>Você recebe um código pra mandar pra quem vai assistir.</p>
-            <Button
-              variant={invite ? "outline" : "primary"}
-              size="lg"
-              block
-              disabled={busy || !nickname}
-              onClick={() => void handleCreate()}
-            >
-              {operation === "create" ? "Abrindo sala..." : "Criar sala"}
-            </Button>
-          </section>
+        {invite && (
+          <div className="home-invite" role="status">
+            <p>
+              Você foi convidado para a sala <strong>{invite.code}</strong>. Confira seu nome e
+              clique em <strong>Entrar na sala</strong>.
+            </p>
+            <button type="button" className="home-invite-dismiss" onClick={onDismissInvite}>
+              Ignorar
+            </button>
+          </div>
+        )}
 
-          <section
-            className={invite ? "home-card is-invited" : "home-card"}
-            aria-labelledby="home-join"
-          >
-            <h2 id="home-join">Entrar</h2>
-            <form className="home-join" onSubmit={handleJoin}>
-              <input
-                type="text"
-                aria-label="Código ou link do convite"
-                placeholder="Código ou link do convite"
-                value={code}
-                autoComplete="off"
-                spellCheck={false}
-                disabled={busy}
-                onChange={(event) => setCode(roomCodeFromInput(event.target.value))}
-              />
-              <Button
-                ref={joinButton}
-                type="submit"
-                variant={invite ? "primary" : "outline"}
-                size="lg"
-                block
-                disabled={busy || !codeReady || !nickname}
-              >
-                {operation === "join" || joining ? "Entrando..." : "Entrar na sala"}
-              </Button>
-            </form>
-          </section>
-        </div>
+        {/* Com convite, entrar vem primeiro e ganha o destaque. */}
+        {invite ? [joinForm, createButton] : [createButton, joinForm]}
 
         {joining && (
           <p className="home-hint" aria-live="polite">
@@ -200,7 +196,7 @@ export function HomeScreen({
           </p>
         )}
 
-        <p className="home-note">Sem conta. A imagem vai direto entre vocês.</p>
+        {!error && <p className="home-note">Sem conta. A imagem vai direto entre vocês.</p>}
         {!isTauriRuntime() && (
           <p className="home-note">
             Usa Windows?{" "}
