@@ -23,6 +23,7 @@ export interface StreamVolume {
 export interface WatchChoice {
   id: string;
   name: string;
+  color?: string;
   /** Esta transmissão está na tela agora. */
   active: boolean;
 }
@@ -86,7 +87,7 @@ export function LiveControls({
                 aria-pressed={choice.active}
                 onClick={() => onWatchOnly(choice.id)}
               >
-                <Avatar name={choice.name} tone={choice.active ? "bright" : "default"} />
+                <Avatar name={choice.name} color={choice.color} />
               </button>
             ))}
             <IconButton

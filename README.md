@@ -164,7 +164,7 @@ O CI executa lint, testes e builds de frontend e servidor, o fluxo E2E e a forma
 src/
   components/ui/  componentes base do design system
   styles/         tokens do tema e CSS por tela
-  assets/fonts/   Geist e JetBrains Mono embutidas (a CSP é font-src 'self')
+  assets/fonts/   Unbounded e Onest embutidas (a CSP é font-src 'self')
   media/          captura de tela, câmera e qualidade da transmissão
   room/           WebRTC, participantes e qualidade da conexão
   screens/        telas (inicial, sala e assistindo)

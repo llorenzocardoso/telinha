@@ -173,8 +173,12 @@ test("compartilha nos dois sentidos e não duplica ao sair e voltar", async ({ b
   await a.getByRole("button", { name: "Parar de assistir" }).click();
   await expect(a.getByRole("button", { name: "Parar transmissão" })).toBeVisible();
 
-  await c.getByRole("button", { name: "Parar de assistir" }).click();
-  await b.getByRole("button", { name: "Parar de assistir" }).click();
+  // Parado por alguns segundos, o painel da live se esconde; mexer o mouse o traz de volta.
+  for (const viewer of [c, b]) {
+    await viewer.mouse.move(200, 200);
+    await viewer.mouse.move(210, 210);
+    await viewer.getByRole("button", { name: "Parar de assistir" }).click();
+  }
   await b.getByRole("button", { name: "Parar transmissão" }).click();
   await a.getByRole("button", { name: "Parar transmissão" }).click();
 

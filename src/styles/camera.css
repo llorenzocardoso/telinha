@@ -17,7 +17,7 @@
   width: clamp(168px, 22vw, 280px);
   aspect-ratio: 16 / 9;
   overflow: hidden;
-  border: 1px solid var(--hairline);
+  border: 2px solid transparent;
   border-radius: var(--radius-lg);
   background: var(--bg);
   box-shadow: var(--shadow-dock);
@@ -132,7 +132,7 @@
   min-width: 0;
   min-height: 0;
   overflow: hidden;
-  border: 1px solid var(--hairline);
+  border: 2px solid transparent;
   border-radius: var(--radius-lg);
   background: var(--bg);
   cursor: pointer;
@@ -141,7 +141,7 @@
 }
 
 .camera-cell:hover {
-  border-color: var(--text-2);
+  border-color: var(--text);
 }
 
 .camera-cell .video-tile video {
@@ -176,7 +176,7 @@
 }
 
 .camera-cell-focus:focus-visible {
-  outline: 2px solid var(--text-2);
+  outline: 3px solid var(--focus-ring);
   outline-offset: -2px;
 }
 
@@ -203,7 +203,7 @@
 }
 
 .camera-tile-focus:focus-visible {
-  outline: 2px solid var(--text-2);
+  outline: 3px solid var(--focus-ring);
   outline-offset: -2px;
 }
 

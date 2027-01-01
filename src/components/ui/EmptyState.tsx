@@ -1,22 +1,19 @@
 import type { ReactNode } from "react";
+import { Mascot, type MascotMood } from "../Mascot";
 
 interface EmptyStateProps {
   title: string;
   hint?: string;
-  /** Ícone no tile arredondado acima do título. */
-  icon?: ReactNode;
-  /** Ações do estado vazio, em geral tonais. */
+  /** O humor da mascote acima do título. */
+  mood?: MascotMood;
+  /** Ações do estado vazio, em geral uma primária. */
   actions?: ReactNode;
 }
 
-export function EmptyState({ title, hint, icon, actions }: EmptyStateProps) {
+export function EmptyState({ title, hint, mood = "normal", actions }: EmptyStateProps) {
   return (
     <div className="ui-empty-state">
-      {icon && (
-        <span className="ui-empty-state-icon" aria-hidden="true">
-          {icon}
-        </span>
-      )}
+      <Mascot mood={mood} className="ui-empty-state-mascot" />
       <strong>{title}</strong>
       {hint && <p>{hint}</p>}
       {actions && <div className="ui-empty-state-actions">{actions}</div>}

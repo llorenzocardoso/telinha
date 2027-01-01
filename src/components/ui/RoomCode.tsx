@@ -7,7 +7,7 @@ interface RoomCodeProps {
   onCopy: () => Promise<boolean> | boolean;
 }
 
-/** O código em mono, clicável para copiar, com retorno curto no próprio botão. */
+/** O código da sala, clicável para copiar, com retorno curto no próprio botão. */
 export function RoomCode({ code, onCopy }: RoomCodeProps) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 

@@ -10,13 +10,13 @@ interface ButtonProps extends Omit<ComponentProps<"button">, "className"> {
   block?: boolean;
   /** Ícone à esquerda do rótulo (Lucide, 18px). */
   icon?: ReactNode;
-  /** Atalho mostrado à direita do rótulo, em mono. */
+  /** Atalho mostrado à direita do rótulo, em destaque. */
   shortcut?: string;
   children: ReactNode;
 }
 
 /**
- * Uma ação principal por tela, sempre a primária (clara e sólida). O resto é tonal, com
+ * Uma ação principal por tela, sempre a primária (amarela). O resto é tonal, com
  * contorno ou fantasma.
  */
 export function Button({

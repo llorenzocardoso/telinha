@@ -20,6 +20,7 @@ import { canCaptureScreen } from "../lib/runtime";
 import { createPlaybackBoost, type PlaybackBoost } from "../media/mobilePlayback";
 import {
   ConnectionState,
+  isRecoveringMessage,
   useTelinhaRoom,
   type ScreenShareInfo,
   type ShareQuality,
@@ -512,6 +513,10 @@ export function RoomScreen({
     [participants, localId, watchingIds, watcherIds],
   );
 
+  const colorOf = (id: string | undefined) => people.find((person) => person.id === id)?.color;
+  /** A moldura de uma tela tem a cor de quem a mostra. */
+  const personStyle = (id: string) => ({ "--person": colorOf(id) }) as React.CSSProperties;
+
   function shareVolume(share: ScreenShareInfo): number {
     return volumes[share.participantIdentity] ?? rememberedVolumes[share.participantName] ?? 100;
   }
@@ -649,6 +654,7 @@ export function RoomScreen({
                 key={share.participantIdentity}
                 // As outras lives seguem montadas (e com o som), só saem da tela.
                 className={`watch-pane ${focusedShare && !focused ? "is-hidden" : ""}`}
+                style={personStyle(share.participantIdentity)}
               >
                 {multiWatch && (
                   <button
@@ -684,7 +690,11 @@ export function RoomScreen({
             {multiWatch && !focusedShare ? (
               <Monitor aria-hidden="true" strokeWidth={1.8} />
             ) : (
-              <Avatar name={(focusedShare ?? watchingShares[0])?.participantName ?? "?"} live />
+              <Avatar
+                name={(focusedShare ?? watchingShares[0])?.participantName ?? "?"}
+                color={colorOf((focusedShare ?? watchingShares[0])?.participantIdentity)}
+                live
+              />
             )}
             {multiWatch && !focusedShare
               ? `${watchingShares.length} transmissões`
@@ -717,6 +727,7 @@ export function RoomScreen({
           choices={remoteShares.map((share) => ({
             id: share.participantIdentity,
             name: share.participantName,
+            color: colorOf(share.participantIdentity),
             active: watchingIds.includes(share.participantIdentity),
           }))}
           fullscreen={watchFullscreen}
@@ -740,6 +751,7 @@ export function RoomScreen({
         {error && (
           <ErrorNotice
             error={error}
+            recovering={isRecoveringMessage(error)}
             copied={diagnosticsCopied}
             onCopy={() => void copyDiagnosticReport()}
             onRetry={() => void retryConnections()}
@@ -766,7 +778,7 @@ export function RoomScreen({
       onOpenSettings={openCameraSettings}
     />
   ) : isSharing ? (
-    <div className="stage-preview" data-testid="live-preview">
+    <div className="stage-preview" data-testid="live-preview" style={personStyle(localId)}>
       {localShare?.stream ? (
         <VideoTile stream={localShare.stream} active />
       ) : (
@@ -780,7 +792,7 @@ export function RoomScreen({
     </div>
   ) : remoteShares.length > 0 ? (
     <EmptyState
-      icon={<Monitor strokeWidth={1.8} />}
+      mood="happy"
       title={
         remoteShares.length === 1
           ? `Tela de ${remoteShares[0]!.participantName}`
@@ -802,7 +814,6 @@ export function RoomScreen({
     />
   ) : (
     <EmptyState
-      icon={<Monitor strokeWidth={1.8} />}
       title="Ninguém transmitindo ainda"
       hint="Mande o convite pra galera ou comece você mesmo pela barra abaixo."
       actions={
@@ -908,6 +919,7 @@ export function RoomScreen({
       {error && (
         <ErrorNotice
           error={error}
+          recovering={isRecoveringMessage(error)}
           copied={diagnosticsCopied}
           onCopy={() => void copyDiagnosticReport()}
           onRetry={() => void retryConnections()}
@@ -939,9 +951,9 @@ function ToastStack({
                 : toast.name}
           </span>
           {toast.kind === "live" && toast.shareId && (
-            <button type="button" className="btn btn-primary" onClick={() => onWatch(toast.shareId!)}>
+            <Button size="sm" variant="primary" onClick={() => onWatch(toast.shareId!)}>
               Assistir
-            </button>
+            </Button>
           )}
         </div>
       ))}

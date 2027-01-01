@@ -28,7 +28,7 @@ export function ConnectionIndicator({ quality, alwaysVisible }: ConnectionIndica
   return (
     <span className={`ui-connection is-${quality}`} role="status">
       <Icon aria-hidden="true" strokeWidth={1.8} />
-      {LABELS[quality]}
+      <span className="ui-connection-label">{LABELS[quality]}</span>
     </span>
   );
 }

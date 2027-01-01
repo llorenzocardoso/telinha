@@ -1,7 +1,7 @@
 export const RELEASES_URL = "https://github.com/llorenzocardoso/telinha/releases/latest";
 
 // O mesmo ícone de src/assets/telinha-logo.svg, embutido para a página não depender de arquivos.
-const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="196" fill="#111214"/><rect x="202" y="246" width="620" height="438" rx="92" fill="none" stroke="#F2F3F5" stroke-width="68"/><path d="M382 386H642V454H548V625H476V454H382Z" fill="#F2F3F5"/><path d="M512 684V752M396 776H628" fill="none" stroke="#F2F3F5" stroke-width="62" stroke-linecap="round"/><circle cx="716" cy="354" r="42" fill="#F04A50"/></svg>`;
+const LOGO_SVG = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" aria-hidden="true"><rect width="1024" height="1024" rx="236" fill="#18181B"/><g transform="translate(112 92) scale(4)"><path d="M62 46L44 14M138 46L156 14" stroke="#FAFAFA" stroke-width="16" stroke-linecap="round"/><rect x="10" y="44" width="180" height="142" rx="44" fill="#FAFAFA"/><rect x="32" y="66" width="136" height="98" rx="26" fill="#18181B"/><ellipse cx="72" cy="106" rx="13" ry="17" fill="#F4D31F"/><ellipse cx="128" cy="106" rx="13" ry="17" fill="#F4D31F"/><path d="M84 138Q100 152 116 138" fill="none" stroke="#F4D31F" stroke-width="10" stroke-linecap="round"/></g></svg>`;
 
 /**
  * Página do link de convite. Com `webAppUrl`, quem não está num Windows de mesa (Mac, Linux,
@@ -27,28 +27,27 @@ if (windowsDesktop) { ${openApp} } else { window.location.replace(${JSON.stringi
   /* Mesmos tokens do app (src/styles/tokens.css), sem as fontes embutidas. */
   :root {
     color-scheme: dark;
-    --bg: #0b0b0c; --surface-1: #151517; --surface-4: #2c2c30; --line: #3a3a3f;
-    --text: #f5f5f5; --text-2: #c7c7cc; --muted: #8e8e93; --faint: #6e6e73;
-    --font-sans: "Geist", "Segoe UI", system-ui, -apple-system, sans-serif;
-    --font-mono: "JetBrains Mono", ui-monospace, "Cascadia Mono", Consolas, monospace;
+    --bg: #18181b; --surface-1: #232327; --surface-4: #3e3e46; --line: #4a4a52;
+    --text: #fafafa; --text-2: #dcdce1; --muted: #b4b4bd; --primary: #f4d31f; --primary-hover: #ffe34d;
+    --font-sans: "Onest", "Segoe UI", system-ui, -apple-system, sans-serif;
   }
   * { box-sizing: border-box; }
   body { margin: 0; min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; background: var(--bg); color: var(--text); font-family: var(--font-sans); -webkit-font-smoothing: antialiased; }
   main { display: flex; width: 100%; max-width: 400px; flex-direction: column; gap: 24px; }
   header { display: flex; flex-direction: column; align-items: center; gap: 8px; text-align: center; }
   header svg { width: 72px; height: 72px; margin-bottom: 8px; }
-  h1 { margin: 0; font-family: var(--font-mono); font-size: 30px; font-weight: 500; letter-spacing: -0.02em; }
+  h1 { margin: 0; font-size: 34px; font-weight: 800; letter-spacing: -0.04em; }
   header p { margin: 0; color: var(--muted); font-size: 14px; }
-  .card { display: flex; flex-direction: column; gap: 12px; padding: 20px; border: 1px solid var(--line); border-radius: 14px; background: var(--surface-1); }
-  .label { color: var(--faint); font-size: 12px; text-transform: uppercase; letter-spacing: 0.08em; }
-  .code { font-family: var(--font-mono); font-size: 24px; font-weight: 500; letter-spacing: 0.1em; }
+  .card { display: flex; flex-direction: column; gap: 12px; padding: 24px; border-radius: 28px; background: var(--surface-1); }
+  .label { color: var(--muted); font-size: 14px; font-weight: 600; }
+  .code { font-size: 28px; font-weight: 800; letter-spacing: 0.1em; }
   .status { margin: 0 0 4px; color: var(--muted); font-size: 13px; line-height: 1.45; }
-  .button { display: flex; align-items: center; justify-content: center; height: 44px; padding: 0 20px; border: 1px solid transparent; border-radius: 10px; font-size: 14px; font-weight: 500; text-decoration: none; transition: background 0.15s ease; }
-  .button.primary { background: var(--text); color: var(--bg); }
-  .button.primary:hover { background: var(--text-2); }
+  .button { display: flex; align-items: center; justify-content: center; height: 52px; padding: 0 24px; border: 2px solid transparent; border-radius: 999px; font-size: 16px; font-weight: 700; text-decoration: none; transition: background 0.15s ease; }
+  .button.primary { background: var(--primary); color: var(--bg); }
+  .button.primary:hover { background: var(--primary-hover); }
   .button.outline { border-color: var(--line); color: var(--text); }
   .button.outline:hover { background: var(--surface-4); }
-  .note { margin: 0; color: var(--faint); font-size: 13px; text-align: center; }
+  .note { margin: 0; color: var(--muted); font-size: 14px; text-align: center; }
   .note a { color: var(--text-2); }
 </style>
 </head>
@@ -56,8 +55,8 @@ if (windowsDesktop) { ${openApp} } else { window.location.replace(${JSON.stringi
 <main>
   <header>
     ${LOGO_SVG}
-    <h1>Telinha</h1>
-    <p>Compartilhe sua tela em segundos.</p>
+    <h1>telinha</h1>
+    <p>Todo mundo na mesma tela.</p>
   </header>
   <section class="card" aria-labelledby="sala">
     <span class="label" id="sala">Convite para a sala</span>

@@ -1,7 +1,7 @@
 import { useId, useState, type ReactNode } from "react";
-import { Monitor } from "lucide-react";
 import type { ConnectionQuality } from "../room/connectionQuality";
 import type { ParticipantState } from "../room/participants";
+import { MascotIcon } from "./Mascot";
 import {
   AvatarStack,
   Button,
@@ -39,7 +39,7 @@ function readPanelOpen(): boolean {
 }
 
 const toneOf = (person: ParticipantState) =>
-  person.self ? "bright" : person.connected ? "default" : "dim";
+  person.connected ? "default" : "dim";
 
 /**
  * Um layout para as duas telas da sala (seções 2.3 e 2.5). Só o palco muda; cabeçalho,
@@ -76,6 +76,7 @@ export function RoomLayout({
     name: person.name,
     status: person.status,
     tone: toneOf(person),
+    color: person.color,
     live: person.live,
     action: person.watchable ? (
       <Button
@@ -93,7 +94,7 @@ export function RoomLayout({
       <header className="room-head">
         <div className="room-head-left">
           <span className="room-logo" role="img" aria-label="Telinha">
-            <Monitor aria-hidden="true" strokeWidth={1.8} />
+            <MascotIcon />
           </span>
           <RoomCode code={code} onCopy={onCopyCode} />
           {liveSince === undefined ? (
@@ -129,6 +130,7 @@ export function RoomLayout({
                 id: person.id,
                 name: person.name,
                 tone: toneOf(person),
+                color: person.color,
               }))}
             />
           </button>

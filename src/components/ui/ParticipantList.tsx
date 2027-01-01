@@ -7,6 +7,7 @@ export interface ParticipantRow {
   /** Estado curto: "Você", "Na sala", "Assistindo", "Reconectando...". */
   status: string;
   tone?: AvatarTone;
+  color?: string;
   /** Ponto vermelho no avatar: esta pessoa transmite. */
   live?: boolean;
   /** Ação à direita da linha, como "Assistir". */
@@ -30,7 +31,7 @@ export function ParticipantList({ people, emptyHint }: ParticipantListProps) {
             data-testid="participant"
             className={person.tone === "dim" ? "is-dim" : undefined}
           >
-            <Avatar name={person.name} tone={person.tone} live={person.live} />
+            <Avatar name={person.name} tone={person.tone} color={person.color} live={person.live} />
             <span className="ui-participant-copy">
               <strong>{person.name}</strong>
               <small>{person.status}</small>

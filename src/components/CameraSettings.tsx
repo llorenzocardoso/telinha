@@ -6,6 +6,7 @@ import {
   startCameraStream,
   type CameraDevice,
 } from "../media/camera";
+import { Button } from "./ui";
 import { VideoTile } from "./VideoTile";
 
 interface CameraSettingsProps {
@@ -96,9 +97,9 @@ export function CameraSettings({ onClose }: CameraSettingsProps) {
         </div>
 
         <div className="notice-actions">
-          <button type="button" className="btn btn-primary" onClick={onClose} autoFocus>
+          <Button variant="primary" onClick={onClose} autoFocus>
             Concluir
-          </button>
+          </Button>
         </div>
       </div>
     </div>
