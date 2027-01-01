@@ -17,6 +17,7 @@ import type { RoomSession } from "../lib/api";
 import { inviteLink } from "../lib/trayLive";
 import { buildDiscordPresence, useDiscordStatusMode } from "../lib/discordPresence";
 import { canCaptureScreen } from "../lib/runtime";
+import { createPlaybackBoost, type PlaybackBoost } from "../media/mobilePlayback";
 import {
   ConnectionState,
   useTelinhaRoom,
@@ -959,6 +960,7 @@ export function WatchAudio({
   volume: number;
 }) {
   const elementRef = useRef<HTMLAudioElement | null>(null);
+  const boostRef = useRef<PlaybackBoost | null>(null);
   const volumeRef = useRef(volume);
   volumeRef.current = volume;
 
@@ -966,9 +968,13 @@ export function WatchAudio({
     // O ontrack do vídeo chega antes do áudio, com o MESMO objeto MediaStream, então não
     // basta reagir à identidade da stream: é preciso escutar a faixa que chega depois.
     let element: HTMLAudioElement | null = null;
+    let boost: PlaybackBoost | null = null;
 
     function detach() {
       if (!element) return;
+      boost?.dispose();
+      if (boostRef.current === boost) boostRef.current = null;
+      boost = null;
       element.srcObject = null;
       element.remove();
       if (elementRef.current === element) elementRef.current = null;
@@ -987,9 +993,15 @@ export function WatchAudio({
         element.setAttribute("playsinline", "true");
         document.body.appendChild(element);
         elementRef.current = element;
+        // No celular o som passa pelo Web Audio com reforço; no desktop fica como sempre foi.
+        boost = createPlaybackBoost(element);
+        boostRef.current = boost;
       }
-      element.srcObject = new MediaStream(tracks);
+      const audioOnly = new MediaStream(tracks);
+      element.srcObject = audioOnly;
       element.volume = volumeRef.current / 100;
+      boost?.setVolume(volumeRef.current);
+      boost?.attach(audioOnly);
       try {
         // O autoplay já cobre o caso; play() é só o empurrão para quem o ignora.
         const playing = element.play();
@@ -1011,6 +1023,7 @@ export function WatchAudio({
 
   useEffect(() => {
     if (elementRef.current) elementRef.current.volume = volume / 100;
+    boostRef.current?.setVolume(volume);
   }, [volume]);
 
   return null;
