@@ -7,7 +7,7 @@
 // Precisa de um emulador ligado (adb) e dos serviços do E2E em 1420 e 3001.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, writeFileSync } from "node:fs";
-import { chromium } from "@playwright/test";
+import { _android, chromium } from "@playwright/test";
 
 const [apk] = process.argv.slice(2);
 const PACKAGE = "com.telinha.android.debug";
@@ -107,11 +107,9 @@ const browser = await chromium.launch({
 let phone;
 let viewer;
 try {
-  const socket = await until("WebView do app", () =>
-    /@(webview_devtools_remote_\d+)/.exec(adb("shell", "cat", "/proc/net/unix"))?.[1]);
-  adb("forward", "tcp:9333", `localabstract:${socket}`);
-  phone = await chromium.connectOverCDP("http://127.0.0.1:9333");
-  const room = await until("página do app", () => phone.contexts()[0]?.pages()[0]);
+  // O WebView não aceita connectOverCDP; o modo Android do Playwright conversa direto com a página.
+  [phone] = await _android.devices();
+  const room = await (await phone.webView({ pkg: PACKAGE })).page();
   log("WebView", await room.evaluate(() => navigator.userAgent));
   if (!(await room.evaluate(() => "TelinhaAndroid" in window))) throw new Error("A ponte não chegou à página");
 
