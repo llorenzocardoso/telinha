@@ -1,3 +1,5 @@
+import { useEffect, useState } from "react";
+
 /** Duração no ar, em m:ss ou h:mm:ss. */
 export function formatAirTime(ms: number): string {
   const total = Math.max(0, Math.floor(ms / 1000));
@@ -9,21 +11,31 @@ export function formatAirTime(ms: number): string {
 }
 
 interface LiveBadgeProps {
-  /** Milissegundos no ar; sem isso o selo só diz "Ao vivo". */
-  airTimeMs?: number;
+  /** Quando a live entrou no ar; sem isso o selo só diz "Ao vivo". */
+  since?: number;
 }
 
-export function LiveBadge({ airTimeMs }: LiveBadgeProps) {
+export function LiveBadge({ since }: LiveBadgeProps) {
   return (
     <span className="ui-live-badge">
       <span className="ui-live-dot" aria-hidden="true" />
       Ao vivo
-      {airTimeMs !== undefined && (
+      {since !== undefined && (
         <>
           <span aria-hidden="true">·</span>
-          <time className="ui-live-time">{formatAirTime(airTimeMs)}</time>
+          <AirTime since={since} />
         </>
       )}
     </span>
   );
+}
+
+/** O relógio mora aqui para o segundo que passa redesenhar só estes números, não a sala toda. */
+function AirTime({ since }: { since: number }) {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+  return <time className="ui-live-time">{formatAirTime(now - since)}</time>;
 }

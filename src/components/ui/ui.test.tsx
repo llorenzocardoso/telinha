@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { useState } from "react";
 import { AvatarStack, initialOf } from "./Avatar";
 import { Button } from "./Button";
@@ -286,5 +286,17 @@ describe("helpers de apresentação", () => {
   it("mostra o selo só com o texto quando não há tempo", () => {
     render(<LiveBadge />);
     expect(screen.getByText("Ao vivo")).toBeTruthy();
+  });
+
+  it("conta o tempo no ar sozinho", () => {
+    vi.useFakeTimers();
+    try {
+      render(<LiveBadge since={Date.now() - 5_000} />);
+      expect(screen.getByText("0:05")).toBeTruthy();
+      act(() => void vi.advanceTimersByTime(2_000));
+      expect(screen.getByText("0:07")).toBeTruthy();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

@@ -34,7 +34,7 @@ Código em [src-tauri/](../src-tauri/). Crate `telinha` (lib `telinha_lib`), ide
 | `native_share_preview()` | Idem | Prévia da própria live: o último quadro que o codificador recebeu, em JPEG (data URL, até 960 px); `null` até o primeiro ficar pronto. Pedir já liga a geração |
 | `native_share_icon(id)` | Idem | Ícone PNG (data URL) do aplicativo dono de uma janela; `null` para telas |
 | `native_share_dev_record(id, seconds, maxHeight, fps, mbps)` | Idem, só em `dev` | Captura a fonte pelo pipeline real por alguns segundos e grava o H.264 na pasta temporária. Sem botão no app; serve a testes e a quem desenvolve |
-| `native_share_start(id, maxHeight, fps, maxMbps, includeAudio, relayCapKbps?)` | Idem | Começa a capturar e codificar (e, com `includeAudio`, a capturar o som); devolve `{width, height, encoder}`. Nada vai à rede até haver espectador |
+| `native_share_start(id, maxHeight, fps, maxMbps, includeAudio, relayCapKbps?, text?)` | Idem | Começa a capturar e codificar (e, com `includeAudio`, a capturar o som); devolve `{width, height, encoder}`. Nada vai à rede até haver espectador |
 | `native_share_offer(peerId, iceServers, relayOnly)` | Idem | Abre a conexão de um espectador e devolve o SDP da oferta |
 | `native_share_answer(peerId, sdp)`, `native_share_ice(peerId, candidate, sdpMid, sdpMlineIndex)` | Idem | Resposta e candidatos ICE do espectador |
 | `native_share_switch(id)` | Idem | Aponta a live em andamento para outra fonte sem encerrá-la: reinicia só a captura e o codificador (o novo abre com um quadro-chave, no tamanho da nova fonte) e leva a captura de som junto; as conexões dos espectadores não são tocadas. Se a nova fonte não abrir, a anterior volta ao ar e o comando devolve o motivo. Uma troca por vez |
@@ -109,7 +109,26 @@ caminho comum respeita); se a rota voltar a ser direta, o limite sai. O evento `
 **Recuperação.** Quando a conexão de um espectador chega a `failed`, o `NativeSender` a refaz: na 1ª vez com
 credenciais ICE novas (`GET /rooms/:code/ice-servers`), na 2ª forçando `relay` se a sala tem TURN. Depois de
 2 tentativas desiste e mostra a mensagem de P2P bloqueado. Conectar zera a conta. Quem assiste só responde às
-ofertas, então não precisa de lógica própria.
+ofertas, então não precisa de lógica própria para conexão que cai.
+
+**Live travada.** A conexão pode estar de pé e a imagem não andar. O `ShareReceiver` percebe (chegam dados e nenhum
+quadro novo por duas leituras de 2 s, `room/inboundProgress.ts`), avisa "A imagem travou" e manda `watch-stopped`
+seguido de `watch-started`: quem transmite oferece uma conexão nova, mesmo achando que a antiga está boa, e isso
+funciona com versões antigas do outro lado. O aviso sai quando a imagem anda. Pedidos automáticos respeitam 30 s de
+intervalo; "Tentar novamente" pede na hora.
+
+**Nitidez de tela parada.** Ninguém escolhe um modo. O encoder aberto a 60 fps dá a cada quadro 1/60 da taxa, o que
+serve para um jogo, mas num documento a página muda de uma vez e ficava borrada por segundos com a internet ociosa.
+`rates::Budget` guarda até 0,1 s da taxa não usada; o primeiro quadro depois de uma pausa pode gastá-la, e a mesma
+imagem é reenviada 5 vezes, a cada 100 ms, para refinar. Movimento contínuo não acumula nada e segue na taxa normal.
+Medido a 2 Mbps em 1080p, ao trocar de página: SSIM em 800 ms passou de 0,50 a 0,82 para 0,94 a 0,95.
+
+**Buffer de um quadro.** Sem `CODECAPI_AVEncCommonBufferSize`, o encoder gasta mais de um segundo da internet num só
+quadro-chave (558 kB a 2 Mbps numa página densa), e quem assiste espera tudo isso. Com um quadro de buffer são 108 kB.
+Só vale se definido ao abrir; mudar depois não tem efeito (medido em NVIDIA).
+
+**O último quadro sempre sai.** Num monitor mais rápido que a live, a captura entrega imagens entre dois quadros
+nossos. Elas ficam guardadas (`held`) em vez de descartadas: se a tela para bem ali, é essa imagem que vai ao ar.
 
 **Trocar a fonte no meio da live.** O botão "Trocar o que compartilha" (na dock, enquanto se transmite) abre
 `SwitchSourceDialog`. Numa live nativa mostra a grade de aplicativos e telas e a escolha já troca
@@ -141,7 +160,8 @@ minimizada). `xcap` já deixa de fora as janelas do próprio processo, as sem t�
 
 **Lista de fontes.** Cada janela mostra o ícone do aplicativo (`native_share_icon`, extraído do executável e
 desenhado sobre a cor do cartão, então sem transparência a tratar). Janelas "fantasma" (estilos
-`WS_EX_TRANSPARENT` ou `WS_EX_NOACTIVATE`: overlays da NVIDIA/Xbox, dicas) ficam fora da lista.
+`WS_EX_TRANSPARENT` ou `WS_EX_NOACTIVATE`: overlays da NVIDIA/Xbox, dicas) ficam fora da lista. As janelas do
+próprio app saem pelo processo, nunca pelo título: uma aba ou um editor com "telinha" no nome aparece normalmente.
 
 **Diagnóstico.** `Ctrl+Shift+D` copia o diagnóstico da sala a qualquer momento. Com a live nativa ele inclui
 `native-share-stats` (taxa pedida ao encoder, fps e kbit/s enviados) e `peer-health` com
@@ -171,7 +191,7 @@ qualidade escolhida vale até parar); a prévia é de poucos quadros por segundo
 | Arquivo | O que faz |
 | --- | --- |
 | `native_share/geometry.rs` | Funções puras testadas em qualquer SO: id da fonte, tamanho de codificação, letterbox, estilos de overlay |
-| `native_share/rates.rs` | Regras puras de taxa: o mais lento dita o encoder; limite de quem passa pelo relay |
+| `native_share/rates.rs` | Regras puras de taxa: o mais lento dita o encoder; limite de quem passa pelo relay; taxa guardada para tela parada (`Budget`) |
 | `native_share/sdp.rs` | Edição pura do SDP (Opus estéreo) |
 | `native_share/pipeline.rs` | O pipeline (Windows). `run(opts, control, on_started, on_frame)`; `Control` ajusta bitrate e pede keyframe sem travar |
 | `native_share/sender.rs` | Sessão de envio: libwebrtc, uma conexão e uma fonte por espectador, rota/limite, direção do encoder |

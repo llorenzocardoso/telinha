@@ -7,6 +7,7 @@
 
 use super::geometry::{encode_size, letterbox, SourceId};
 use super::preview::nv12_to_rgba;
+use super::rates::Budget;
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
@@ -16,7 +17,7 @@ use std::time::{Duration, Instant};
 use windows::core::Interface;
 use windows::Foundation::TypedEventHandler;
 use windows::Graphics::Capture::{
-    Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
+    Direct3D11CaptureFrame, Direct3D11CaptureFramePool, GraphicsCaptureItem, GraphicsCaptureSession,
 };
 use windows::Graphics::DirectX::Direct3D11::IDirect3DDevice;
 use windows::Graphics::DirectX::DirectXPixelFormat;
@@ -128,6 +129,15 @@ fn read_preview(
 /// A static screen produces no capture frames; the last one is re-submitted at this interval so
 /// the receiver keeps getting media (and loss recovery keeps working).
 const KEEPALIVE: Duration = Duration::from_millis(500);
+
+/// Capture buffers: two in flight, one being converted and one held for later.
+const POOL_FRAMES: i32 = 4;
+/// Right after a change the same picture is re-submitted sooner, a few times: each pass spends the
+/// link time saved meanwhile (`rates::Budget`) on making it sharper.
+const REFINE: Duration = Duration::from_millis(100);
+const REFINE_PASSES: u32 = 5;
+/// A gap this long between pictures counts as a pause: the next one may spend the savings.
+const PAUSE: Duration = Duration::from_millis(100);
 
 pub struct Options {
     pub source: SourceId,
@@ -399,6 +409,12 @@ fn open_encoder(
                 variant_u32(eAVEncCommonRateControlMode_CBR.0 as u32),
             );
             set(&CODECAPI_AVEncCommonMeanBitRate, variant_u32(bitrate));
+            // One frame of buffer. By default the encoder spends over a second of the link on a
+            // single keyframe or page change, and the viewer waits for it. Only works set here.
+            set(
+                &CODECAPI_AVEncCommonBufferSize,
+                variant_u32(bitrate / fps.max(1)),
+            );
             set(&CODECAPI_AVEncMPVGOPSize, variant_u32(fps.max(1) * 60));
             set(&CODECAPI_AVEncMPVDefaultBPictureCount, variant_u32(0));
             set(&CODECAPI_AVLowLatencyMode, variant_bool(true));
@@ -478,17 +494,23 @@ unsafe fn release_activates(activates: *mut Option<IMFActivate>, count: u32) {
     CoTaskMemFree(Some(activates as *const _));
 }
 
-fn apply_control(encoder: &Encoder, control: &Control, applied_bitrate: &mut u32) {
+/// Brings the encoder to `wanted`, when it is not there yet.
+fn set_bitrate(encoder: &Encoder, wanted: u32, applied: &mut u32) {
     let Some(codec) = &encoder.codec else {
         return;
     };
-    let wanted = control.bitrate.load(Ordering::Relaxed);
-    if wanted != 0 && wanted != *applied_bitrate {
+    if wanted != *applied {
         let value = variant_u32(wanted);
         if unsafe { codec.SetValue(&CODECAPI_AVEncCommonMeanBitRate, &value) }.is_ok() {
-            *applied_bitrate = wanted;
+            *applied = wanted;
         }
     }
+}
+
+fn serve_keyframe_request(encoder: &Encoder, control: &Control) {
+    let Some(codec) = &encoder.codec else {
+        return;
+    };
     if control.keyframe.swap(false, Ordering::Relaxed) {
         let value = variant_u32(1);
         let _ = unsafe { codec.SetValue(&CODECAPI_AVEncVideoForceKeyFrame, &value) };
@@ -561,6 +583,8 @@ struct CaptureState {
     pool_size: SizeInt32,
     content: (u32, u32),
     views: HashMap<usize, ID3D11VideoProcessorInputView>,
+    /// The newest picture that could not go out when it arrived (see `flush_after`).
+    held: Option<(Direct3D11CaptureFrame, Instant)>,
 }
 
 struct Queued {
@@ -707,7 +731,7 @@ pub fn run(
         Direct3D11CaptureFramePool::CreateFreeThreaded(
             &winrt_device,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
-            3,
+            POOL_FRAMES,
             size,
         ),
         "fila de captura",
@@ -719,26 +743,37 @@ pub fn run(
         pool_size: size,
         content: (src_w, src_h),
         views: HashMap::new(),
+        held: None,
     });
-    let frame_token = {
+    // A monitor faster than the share delivers pictures between two of ours. They are held, not
+    // thrown away: when the screen stops right there, that picture is the one everybody must end on.
+    let flush_after = Duration::from_secs_f64(1.5 / f64::from(fps));
+    let convert = {
         let nv12 = nv12.clone();
         let (video_device, video_context) = (video_device.clone(), video_context.clone());
         let (enumerator, processor) = (enumerator.clone(), processor.clone());
         let winrt_device = Agile(winrt_device.clone());
-        ctx(
-            pool.FrameArrived(&TypedEventHandler::<
-                Direct3D11CaptureFramePool,
-                windows::core::IInspectable,
-            >::new(move |pool, _| {
-                let Some(pool) = pool.as_ref() else {
-                    return Ok(());
-                };
-                while let Ok(frame) = pool.TryGetNextFrame() {
-                    let time = frame.SystemRelativeTime()?.Duration;
+        Arc::new(Agile(
+            move |pool: &Direct3D11CaptureFramePool, flush: bool| -> windows::core::Result<()> {
+                loop {
                     let mut st = state.lock().unwrap();
-                    if st.last_time.is_some_and(|last| time - last < min_interval) {
-                        continue; // decimate to the target fps
+                    let frame = if flush {
+                        match st.held.take_if(|(_, at)| at.elapsed() >= flush_after) {
+                            Some((frame, _)) => frame,
+                            None => return Ok(()),
+                        }
+                    } else {
+                        match pool.TryGetNextFrame() {
+                            Ok(frame) => frame,
+                            Err(_) => return Ok(()),
+                        }
+                    };
+                    let time = frame.SystemRelativeTime()?.Duration;
+                    if !flush && st.last_time.is_some_and(|last| time - last < min_interval) {
+                        st.held = Some((frame, Instant::now())); // decimate to the target fps
+                        continue;
                     }
+                    st.held = None;
                     let content = frame.ContentSize()?;
                     let (cw, ch) = (content.Width.max(2) as u32, content.Height.max(2) as u32);
                     if (cw, ch) != st.content {
@@ -828,23 +863,38 @@ pub fn run(
                     {
                         st.next_slot = (slot + 1) % RING;
                         st.last_time = Some(time);
+                    } else if blt.is_ok() {
+                        // The encoder is behind; try this one again if nothing newer comes.
+                        st.held = Some((frame.clone(), Instant::now()));
                     }
                     // The pool's buffers follow the content; grow or shrink them after use.
                     if content.Width != st.pool_size.Width || content.Height != st.pool_size.Height
                     {
                         st.pool_size = content;
                         st.views.clear();
+                        st.held = None;
                         drop(frame);
                         let _ = pool.Recreate(
                             winrt_device.get(),
                             DirectXPixelFormat::B8G8R8A8UIntNormalized,
-                            3,
+                            POOL_FRAMES,
                             content,
                         );
-                        break;
+                        return Ok(());
                     }
                 }
-                Ok(())
+            },
+        ))
+    };
+    let frame_token = {
+        let convert = convert.clone();
+        ctx(
+            pool.FrameArrived(&TypedEventHandler::<
+                Direct3D11CaptureFramePool,
+                windows::core::IInspectable,
+            >::new(move |pool, _| match pool.as_ref() {
+                Some(pool) => (convert.get())(pool, false),
+                None => Ok(()),
             })),
             "eventos de captura",
         )?
@@ -874,7 +924,11 @@ pub fn run(
     let mut need_input = 0u32;
     let mut inflight: VecDeque<Instant> = VecDeque::new();
     let mut applied_bitrate = opts.bitrate;
+    let mut link = opts.bitrate;
+    let mut budget = Budget::new(link);
+    let mut last_budget = Instant::now();
     let mut last_slot: Option<usize> = None;
+    let mut passes = 0u32;
     let mut last_input = Instant::now();
     let mut sample_time = 0i64;
     let mut last_alive_check = Instant::now();
@@ -886,7 +940,13 @@ pub fn run(
         && !control.restart.load(Ordering::Relaxed)
         && !closed.load(Ordering::Relaxed)
     {
-        apply_control(&encoder, &control, &mut applied_bitrate);
+        match control.bitrate.load(Ordering::Relaxed) {
+            0 => {}
+            wanted => link = wanted,
+        }
+        budget.elapsed(link, last_budget.elapsed().as_secs_f64());
+        last_budget = Instant::now();
+        serve_keyframe_request(&encoder, &control);
         let mut progressed = false;
 
         // The Closed event is not always raised for windows; check the handle as well.
@@ -916,6 +976,7 @@ pub fn run(
             } else if kind == METransformHaveOutput.0 as u32 {
                 match read_output(&encoder.transform) {
                     Ok(Some((data, key))) => {
+                        budget.spent(data.len());
                         let latency_ms = inflight
                             .pop_front()
                             .map_or(0.0, |t| t.elapsed().as_secs_f64() * 1000.0);
@@ -934,16 +995,34 @@ pub fn run(
             }
         }
 
+        let _ = (convert.get())(&pool, true);
+
         // Feed input: a fresh frame when capture produced one, else repeat the last on a timer.
         while need_input > 0 {
             let (slot, arrived) = match rx.try_recv() {
-                Ok(queued) => (queued.slot, queued.arrived),
+                Ok(queued) => {
+                    passes = 0;
+                    (queued.slot, queued.arrived)
+                }
                 Err(TryRecvError::Empty) => match last_slot {
-                    Some(slot) if last_input.elapsed() >= KEEPALIVE => (slot, Instant::now()),
+                    Some(slot)
+                        if last_input.elapsed()
+                            >= if passes < REFINE_PASSES {
+                                REFINE
+                            } else {
+                                KEEPALIVE
+                            } =>
+                    {
+                        passes += 1;
+                        (slot, Instant::now())
+                    }
                     _ => break,
                 },
                 Err(TryRecvError::Disconnected) => break,
             };
+            let after_pause = last_slot.is_none() || last_input.elapsed() >= PAUSE;
+            let wanted = budget.bitrate(link, fps, after_pause);
+            set_bitrate(&encoder, wanted, &mut applied_bitrate);
             if let Err(e) = submit(
                 &encoder.transform,
                 &nv12[slot].0,
@@ -1068,5 +1147,122 @@ fn read_output(transform: &IMFTransform) -> Result<Option<(Vec<u8>, bool)>, Stri
         let _ = buffer.Unlock();
         let key = sample.GetUINT32(&MFSampleExtension_CleanPoint).unwrap_or(0) == 1;
         Ok(Some((data, key)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const W: u32 = 1920;
+    const H: u32 = 1080;
+
+    /// A page of made-up text: glyph-like cells, a different page for each seed.
+    fn page(gpu: &Gpu, seed: u32) -> ID3D11Texture2D {
+        let (w, h) = (W as usize, H as usize);
+        let mut luma = vec![30u8; w * h * 3 / 2];
+        luma[w * h..].fill(128);
+        let mut random = seed.wrapping_mul(2_654_435_761) | 1;
+        let mut next = || {
+            random ^= random << 13;
+            random ^= random >> 17;
+            random ^= random << 5;
+            random
+        };
+        for row in 0..h / 20 {
+            for column in 0..w / 8 {
+                let glyph = next();
+                if glyph % 6 == 0 {
+                    continue;
+                }
+                for bit in 0..30 {
+                    if glyph >> bit & 1 == 1 {
+                        let (x, y) = (column * 8 + bit % 5, row * 20 + 3 + bit / 5 * 2);
+                        luma[y * w + x] = 210;
+                        luma[(y + 1) * w + x] = 210;
+                    }
+                }
+            }
+        }
+        let desc = D3D11_TEXTURE2D_DESC {
+            Width: W,
+            Height: H,
+            MipLevels: 1,
+            ArraySize: 1,
+            Format: DXGI_FORMAT_NV12,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Usage: D3D11_USAGE_DEFAULT,
+            BindFlags: (D3D11_BIND_RENDER_TARGET.0 | D3D11_BIND_SHADER_RESOURCE.0) as u32,
+            CPUAccessFlags: 0,
+            MiscFlags: 0,
+        };
+        let data = D3D11_SUBRESOURCE_DATA {
+            pSysMem: luma.as_ptr().cast(),
+            SysMemPitch: W,
+            SysMemSlicePitch: 0,
+        };
+        let mut texture = None;
+        unsafe {
+            gpu.device
+                .CreateTexture2D(&desc, Some(&data), Some(&mut texture))
+        }
+        .expect("page");
+        texture.expect("page")
+    }
+
+    fn encode(encoder: &Encoder, texture: &ID3D11Texture2D, time: i64) -> usize {
+        let mut submitted = false;
+        loop {
+            let event = unsafe { encoder.events.GetEvent(MF_EVENT_FLAG_NONE) }.expect("event");
+            let kind = unsafe { event.GetType() }.expect("event type");
+            if kind == METransformNeedInput.0 as u32 && !submitted {
+                submit(&encoder.transform, texture, time, 166_666, W, H).expect("submit");
+                submitted = true;
+            } else if kind == METransformHaveOutput.0 as u32 {
+                return read_output(&encoder.transform)
+                    .expect("output")
+                    .map_or(0, |(data, _)| data.len());
+            }
+        }
+    }
+
+    #[test]
+    #[ignore = "needs a hardware encoder"]
+    fn a_page_change_stays_within_what_it_was_given() {
+        let _mf = MfGuard::new().expect("media foundation");
+        let gpu = open_gpu().expect("gpu");
+        // The last one is a share opened at its ceiling whose link turned out to be slow.
+        for (opened, link) in [
+            (2_000_000u32, 2_000_000u32),
+            (5_000_000, 5_000_000),
+            (10_000_000, 2_000_000),
+        ] {
+            let encoder = open_encoder(&gpu, W, H, 60, opened).expect("encoder");
+            let mut applied = opened;
+            let mut budget = Budget::new(link);
+            let mut time = 0;
+            for turn in 1..=3u32 {
+                let texture = page(&gpu, turn);
+                let mut sizes = Vec::new();
+                for _ in 0..8 {
+                    budget.elapsed(link, 0.1);
+                    let wanted = budget.bitrate(link, 60, true);
+                    set_bitrate(&encoder, wanted, &mut applied);
+                    let bytes = encode(&encoder, &texture, time);
+                    time += 166_666;
+                    budget.spent(bytes);
+                    sizes.push(bytes);
+                }
+                println!("opened {opened} link {link} page {turn}: {sizes:?}");
+                let seconds = |bytes: usize| bytes as f64 * 8.0 / f64::from(link);
+                // The first page is a keyframe. This text is far denser than a real page.
+                let most = if turn == 1 { 0.6 } else { 0.35 };
+                assert!(seconds(sizes[0]) < most, "{sizes:?}");
+                assert!(seconds(sizes.iter().sum()) < 1.0, "{sizes:?}");
+            }
+        }
     }
 }

@@ -95,9 +95,13 @@ pub(crate) fn capture_source_image(id: &str) -> Result<RgbaImage, String> {
     Err("Fonte inválida".into())
 }
 
+/// The app's own windows, told apart by process: other programs may well have "telinha" in a title.
+pub(crate) fn is_own_window(window: &Window) -> bool {
+    window.pid().is_ok_and(|pid| pid == std::process::id())
+}
+
 pub(crate) fn should_skip_window(window: &Window) -> bool {
     let title = window.title().unwrap_or_default();
-    let app_name = window.app_name().unwrap_or_default();
     if title.trim().is_empty() {
         return true;
     }
@@ -107,8 +111,7 @@ pub(crate) fn should_skip_window(window: &Window) -> bool {
     if window.width().unwrap_or(0) < 40 || window.height().unwrap_or(0) < 40 {
         return true;
     }
-    let haystack = format!("{title} {app_name}").to_lowercase();
-    haystack.contains("telinha")
+    is_own_window(window)
 }
 
 #[tauri::command]

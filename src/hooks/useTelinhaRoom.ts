@@ -38,7 +38,7 @@ import {
   type PeerHealthSample,
 } from "../room/connectionQuality";
 import { nextWatchAction } from "../lib/watch";
-import { PeerManager } from "../room/peerManager";
+import { PeerManager, type MediaDeliveryStatus } from "../room/peerManager";
 import { buildScreenShares } from "../room/screenShares";
 import type { CameraFeedInfo, RoomPerson, ScreenShareInfo } from "../room/types";
 import { ShareAudience } from "../room/shareAudience";
@@ -72,6 +72,7 @@ const VIDEO_MAX_BITRATE = 10_000_000;
 const P2P_BLOCKED_MESSAGE =
   "Não foi possível conectar direto. A rede pode estar bloqueando o P2P.";
 const MEDIA_RECOVERING_NETWORK = "A live não recebeu dados. Tentando reconectar...";
+const MEDIA_RECOVERING_FREEZE = "A imagem travou. Tentando recuperar...";
 const MEDIA_RECOVERING_CODEC = "A live chegou sem imagem. Tentando outro codec...";
 const MEDIA_STALLED_NETWORK =
   "A rede não entregou o vídeo. Tente novamente; algumas redes exigem um servidor TURN.";
@@ -135,7 +136,15 @@ export function useTelinhaRoom(
   const [watcherIds, setWatcherIds] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>("offline");
-  const [peerHealth, setPeerHealth] = useState<PeerHealthSample[]>([]);
+  const peerHealthRef = useRef<PeerHealthSample[]>([]);
+  const connectionStateRef = useRef(connectionState);
+  connectionStateRef.current = connectionState;
+  // As leituras chegam a cada 2 s; só uma mudança de qualidade redesenha a sala.
+  const refreshQuality = useCallback(() => {
+    setConnectionQuality(
+      classifyConnectionQuality(connectionStateRef.current, peerHealthRef.current),
+    );
+  }, []);
   const audienceRef = useRef(new ShareAudience());
   const audienceCountRef = useRef(0);
   const watchingRef = useRef<Set<string>>(new Set());
@@ -351,6 +360,32 @@ export function useTelinhaRoom(
       remoteStreamsRef.current.set(peerId, streams);
       publishShares(localId);
     };
+    const showMediaStatus = (peerId: string, status: MediaDeliveryStatus) => {
+      recordDiagnostic("media-status", { peerId, status });
+      if (status === "receiving") {
+        setError((current) =>
+          [
+            MEDIA_RECOVERING_NETWORK,
+            MEDIA_RECOVERING_CODEC,
+            MEDIA_RECOVERING_FREEZE,
+            MEDIA_STALLED_NETWORK,
+            MEDIA_STALLED_CODEC,
+          ].includes(current ?? "")
+            ? null
+            : current,
+        );
+      } else if (status === "recovering-network") {
+        setError(MEDIA_RECOVERING_NETWORK);
+      } else if (status === "recovering-codec") {
+        setError(MEDIA_RECOVERING_CODEC);
+      } else if (status === "recovering-freeze") {
+        setError(MEDIA_RECOVERING_FREEZE);
+      } else if (status === "stalled-network") {
+        setError(MEDIA_STALLED_NETWORK);
+      } else {
+        setError(MEDIA_STALLED_CODEC);
+      }
+    };
     const peerManager = new PeerManager({
       localId,
       configuration: roomIceConfig(session),
@@ -384,29 +419,7 @@ export function useTelinhaRoom(
         }
       },
       onIceError: (details) => recordDiagnostic("ice-error", details),
-      onMediaStatus: (peerId, status) => {
-        recordDiagnostic("media-status", { peerId, status });
-        if (status === "receiving") {
-          setError((current) =>
-            [
-              MEDIA_RECOVERING_NETWORK,
-              MEDIA_RECOVERING_CODEC,
-              MEDIA_STALLED_NETWORK,
-              MEDIA_STALLED_CODEC,
-            ].includes(current ?? "")
-              ? null
-              : current,
-          );
-        } else if (status === "recovering-network") {
-          setError(MEDIA_RECOVERING_NETWORK);
-        } else if (status === "recovering-codec") {
-          setError(MEDIA_RECOVERING_CODEC);
-        } else if (status === "stalled-network") {
-          setError(MEDIA_STALLED_NETWORK);
-        } else {
-          setError(MEDIA_STALLED_CODEC);
-        }
-      },
+      onMediaStatus: showMediaStatus,
       onError: (message) => recordDiagnostic("peer-warning", { message }),
     });
     peerManagerRef.current = peerManager;
@@ -446,6 +459,13 @@ export function useTelinhaRoom(
       send: sendSignal,
       configuration: () => roomIceConfig(session),
       onStream: acceptRemoteStream,
+      onMediaStatus: showMediaStatus,
+      // Sair e voltar faz o transmissor oferecer de novo mesmo achando que a conexão está de pé,
+      // e funciona com versões antigas do app do outro lado.
+      requestAgain: (peerId) => {
+        sendSignal({ type: "watch-stopped", to: peerId });
+        sendSignal({ type: "watch-started", to: peerId });
+      },
       onConnectionState: (peerId, state) => {
         recordDiagnostic("native-share-receive-state", { peerId, state });
         if (state === "connected") {
@@ -834,7 +854,8 @@ export function useTelinhaRoom(
       void Promise.all([peerManager.collectHealth(), shareReceiver.collectHealth()]).then(([common, received]) => {
         if (closed) return;
         const samples = [...common, ...received, ...nativeSender.healthSamples()];
-        setPeerHealth(samples);
+        peerHealthRef.current = samples;
+        refreshQuality();
         if (nativeSender.isActive) {
           void nativeSender
             .stats()
@@ -906,7 +927,7 @@ export function useTelinhaRoom(
       setParticipants([]);
       setConnectionState(ConnectionState.Disconnected);
       setConnectionQuality("offline");
-      setPeerHealth([]);
+      peerHealthRef.current = [];
     };
   }, [
     session,
@@ -923,16 +944,17 @@ export function useTelinhaRoom(
     reconcilePeer,
     publishPeople,
     publishShares,
+    refreshQuality,
     sendSignal,
   ]);
 
   useEffect(() => {
-    const next = classifyConnectionQuality(connectionState, peerHealth);
-    setConnectionQuality((current) => {
-      if (next !== current) recordDiagnostic("quality-change", { quality: next });
-      return next;
-    });
-  }, [connectionState, peerHealth]);
+    refreshQuality();
+  }, [connectionState, refreshQuality]);
+
+  useEffect(() => {
+    recordDiagnostic("quality-change", { quality: connectionQuality });
+  }, [connectionQuality]);
 
   useEffect(() => {
     return () => {
@@ -1243,6 +1265,7 @@ export function useTelinhaRoom(
   const retryConnections = useCallback(async () => {
     setError(null);
     recordDiagnostic("manual-media-retry");
+    shareReceiverRef.current?.retryStalled();
     try {
       await peerManagerRef.current?.retryAll();
     } catch (cause) {
