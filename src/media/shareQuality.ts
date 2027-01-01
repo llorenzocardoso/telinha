@@ -5,6 +5,29 @@ export const QUALITY_KEY = "telinha-share-quality";
 /** Altura escolhida; 0 significa "Original", sem limite de largura nem de altura. */
 export type ShareHeight = 0 | 720 | 1080 | 1440;
 export type ShareFps = 15 | 30 | 60;
+/** O que a live mostra; decide o que se perde quando a internet aperta. */
+export type ShareContent = "motion" | "text";
+
+export const CONTENT_KEY = "telinha-share-content";
+
+export const SHARE_CONTENTS: { value: ShareContent; label: string }[] = [
+  { value: "motion", label: "Movimento" },
+  { value: "text", label: "Texto" },
+];
+
+export const CONTENT_HINTS: Record<ShareContent, string> = {
+  motion: "Jogo e vídeo. Com internet fraca, a imagem perde nitidez e continua fluida.",
+  text: "Código, documento e planilha. Com internet fraca, a letra continua nítida e o movimento engasga.",
+};
+
+export function parseShareContent(raw: string | null): ShareContent {
+  return raw === "text" ? "text" : "motion";
+}
+
+/** A dica que o navegador entende; é dela que o envio tira a preferência de resolução ou fluidez. */
+export function contentHintFor(content: ShareContent | undefined): "motion" | "detail" {
+  return content === "text" ? "detail" : "motion";
+}
 
 export const SHARE_HEIGHTS: { value: ShareHeight; label: string }[] = [
   { value: 720, label: "720p" },
@@ -87,7 +110,7 @@ export function presetFor(choice: ShareChoice): SharePreset | null {
 /** Monta a ShareQuality que o hook de captura espera. */
 export function shareQualityFrom(
   choice: ShareChoice,
-  options: { includeAudio: boolean; preferH264: boolean },
+  options: { includeAudio: boolean; preferH264: boolean; content?: ShareContent },
 ): ShareQuality {
   const quality: ShareQuality = {
     fps: choice.fps,
@@ -95,6 +118,7 @@ export function shareQualityFrom(
     maxBitrate: bitrateFor(choice.height, choice.fps),
     includeAudio: options.includeAudio,
     preferH264: options.preferH264,
+    content: options.content ?? "motion",
   };
   // "Original" não manda largura nem altura, então o Windows entrega a tela como ela é.
   if (choice.height > 0) quality.maxHeight = choice.height;

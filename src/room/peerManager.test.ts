@@ -350,6 +350,48 @@ describe("PeerManager", () => {
     expect(connection.localDescriptions[connection.localDescriptions.length - 1]?.type).toBe("offer");
   });
 
+  it("recupera a live que trava depois de já ter mostrado imagem", async () => {
+    const onMediaStatus = vi.fn();
+    const peers = manager(() => null, "user-z", onMediaStatus);
+    await peers.handleIce("user-a", { candidate: "candidate:1" });
+    const connection = created[0]!;
+    connection.connectionState = "connected";
+    connection.ontrack?.call(
+      connection as unknown as RTCPeerConnection,
+      {
+        track: { kind: "video", contentHint: "" } as MediaStreamTrack,
+        streams: [{ getTracks: () => [] } as unknown as MediaStream],
+      } as unknown as RTCTrackEvent,
+    );
+    const read = async (bytesReceived: number, framesDecoded: number) => {
+      connection.stats = new Map([
+        ["v", { id: "v", type: "inbound-rtp", kind: "video", bytesReceived, framesDecoded, packetsReceived: bytesReceived / 1000 }],
+      ]);
+      await peers.collectHealth();
+    };
+
+    await read(100_000, 60);
+    expect(onMediaStatus).toHaveBeenLastCalledWith("user-a", "receiving");
+    await read(200_000, 60);
+    await read(300_000, 60);
+    expect(onMediaStatus).toHaveBeenLastCalledWith("user-a", "recovering-freeze");
+    expect(connection.localDescriptions[connection.localDescriptions.length - 1]?.type).toBe("offer");
+    await read(400_000, 90);
+    expect(onMediaStatus).toHaveBeenLastCalledWith("user-a", "receiving");
+  });
+
+  it("preserva a resolução na live de texto e a fluidez no resto", async () => {
+    const text = { kind: "video", contentHint: "detail" } as MediaStreamTrack;
+    const camera = { kind: "video", contentHint: "" } as MediaStreamTrack;
+    const streamOf = (track: MediaStreamTrack) => ({ getTracks: () => [track] }) as MediaStream;
+    const peers = manager(() => streamOf(text), "user-z", vi.fn(), {}, () => true, () => streamOf(camera));
+    await peers.offer("user-a");
+    const applied = created[0]!.senders.map(
+      (sender) => sender.applied[sender.applied.length - 1]?.degradationPreference,
+    );
+    expect(applied).toEqual(["maintain-resolution", "maintain-framerate"]);
+  });
+
   describe("teto de bitrate no relay", () => {
     const track = { kind: "video" } as MediaStreamTrack;
     const stream = { getTracks: () => [track] } as MediaStream;

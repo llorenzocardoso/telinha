@@ -29,6 +29,7 @@ import {
   shouldFallBackToWindowsPicker,
 } from "../media/nativeShare";
 import { NativePreview } from "../room/nativePreview";
+import type { ShareContent } from "../media/shareQuality";
 import { NativeSender } from "../room/nativeSender";
 import { ShareReceiver } from "../room/shareReceiver";
 import { ConnectionState } from "./connectionState";
@@ -54,6 +55,8 @@ export interface ShareQuality {
   maxBitrate?: number;
   includeAudio: boolean;
   preferH264: boolean;
+  /** Texto preserva a nitidez; movimento (o padrão) preserva a fluidez. */
+  content?: ShareContent;
 }
 
 const E2E_MEDIA = import.meta.env.DEV && import.meta.env.VITE_E2E_MEDIA === "1";
@@ -72,6 +75,7 @@ const VIDEO_MAX_BITRATE = 10_000_000;
 const P2P_BLOCKED_MESSAGE =
   "Não foi possível conectar direto. A rede pode estar bloqueando o P2P.";
 const MEDIA_RECOVERING_NETWORK = "A live não recebeu dados. Tentando reconectar...";
+const MEDIA_RECOVERING_FREEZE = "A imagem travou. Tentando recuperar...";
 const MEDIA_RECOVERING_CODEC = "A live chegou sem imagem. Tentando outro codec...";
 const MEDIA_STALLED_NETWORK =
   "A rede não entregou o vídeo. Tente novamente; algumas redes exigem um servidor TURN.";
@@ -135,7 +139,15 @@ export function useTelinhaRoom(
   const [watcherIds, setWatcherIds] = useState<Record<string, string[]>>({});
   const [error, setError] = useState<string | null>(null);
   const [connectionQuality, setConnectionQuality] = useState<ConnectionQuality>("offline");
-  const [peerHealth, setPeerHealth] = useState<PeerHealthSample[]>([]);
+  const peerHealthRef = useRef<PeerHealthSample[]>([]);
+  const connectionStateRef = useRef(connectionState);
+  connectionStateRef.current = connectionState;
+  // As leituras chegam a cada 2 s; só uma mudança de qualidade redesenha a sala.
+  const refreshQuality = useCallback(() => {
+    setConnectionQuality(
+      classifyConnectionQuality(connectionStateRef.current, peerHealthRef.current),
+    );
+  }, []);
   const audienceRef = useRef(new ShareAudience());
   const audienceCountRef = useRef(0);
   const watchingRef = useRef<Set<string>>(new Set());
@@ -391,6 +403,7 @@ export function useTelinhaRoom(
             [
               MEDIA_RECOVERING_NETWORK,
               MEDIA_RECOVERING_CODEC,
+              MEDIA_RECOVERING_FREEZE,
               MEDIA_STALLED_NETWORK,
               MEDIA_STALLED_CODEC,
             ].includes(current ?? "")
@@ -401,6 +414,8 @@ export function useTelinhaRoom(
           setError(MEDIA_RECOVERING_NETWORK);
         } else if (status === "recovering-codec") {
           setError(MEDIA_RECOVERING_CODEC);
+        } else if (status === "recovering-freeze") {
+          setError(MEDIA_RECOVERING_FREEZE);
         } else if (status === "stalled-network") {
           setError(MEDIA_STALLED_NETWORK);
         } else {
@@ -834,7 +849,8 @@ export function useTelinhaRoom(
       void Promise.all([peerManager.collectHealth(), shareReceiver.collectHealth()]).then(([common, received]) => {
         if (closed) return;
         const samples = [...common, ...received, ...nativeSender.healthSamples()];
-        setPeerHealth(samples);
+        peerHealthRef.current = samples;
+        refreshQuality();
         if (nativeSender.isActive) {
           void nativeSender
             .stats()
@@ -906,7 +922,7 @@ export function useTelinhaRoom(
       setParticipants([]);
       setConnectionState(ConnectionState.Disconnected);
       setConnectionQuality("offline");
-      setPeerHealth([]);
+      peerHealthRef.current = [];
     };
   }, [
     session,
@@ -923,16 +939,17 @@ export function useTelinhaRoom(
     reconcilePeer,
     publishPeople,
     publishShares,
+    refreshQuality,
     sendSignal,
   ]);
 
   useEffect(() => {
-    const next = classifyConnectionQuality(connectionState, peerHealth);
-    setConnectionQuality((current) => {
-      if (next !== current) recordDiagnostic("quality-change", { quality: next });
-      return next;
-    });
-  }, [connectionState, peerHealth]);
+    refreshQuality();
+  }, [connectionState, refreshQuality]);
+
+  useEffect(() => {
+    recordDiagnostic("quality-change", { quality: connectionQuality });
+  }, [connectionQuality]);
 
   useEffect(() => {
     return () => {

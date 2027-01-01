@@ -114,7 +114,6 @@ export function RoomScreen({
   // Qualidade escolhida no picker, só para o rótulo da prévia.
   const [shareQuality, setShareQuality] = useState<ShareQuality | null>(null);
   const [liveSince, setLiveSince] = useState<number | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const [toasts, setToasts] = useState<RoomToast[]>([]);
   const knownLives = useRef<Map<string, string>>(new Map());
   const toastSeq = useRef(0);
@@ -150,15 +149,13 @@ export function RoomScreen({
     onSharingChange?.(isSharing || isCameraOn);
   }, [isSharing, isCameraOn, onSharingChange]);
 
-  // O selo "Ao vivo" conta o tempo no ar; o relógio só corre enquanto há transmissão.
+  // O selo "Ao vivo" conta o tempo no ar; o relógio em si mora no selo.
   useEffect(() => {
     if (!isSharing) {
       setLiveSince(null);
       return;
     }
     setLiveSince((current) => current ?? Date.now());
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
   }, [isSharing]);
 
   // Status do Discord: "Ao vivo no Telinha" com o botão do convite (ou sem, conforme a opção).
@@ -892,7 +889,7 @@ export function RoomScreen({
       code={session.code}
       onCopyCode={copyRoomCode}
       connectionQuality={connectionQuality}
-      airTimeMs={isSharing && liveSince !== null ? now - liveSince : undefined}
+      liveSince={isSharing && liveSince !== null ? liveSince : undefined}
       people={people}
       stage={stage}
       dock={dock}

@@ -1,5 +1,6 @@
 import type { ClientSignal } from "../lib/protocol";
 import type { PeerHealthSample } from "./connectionQuality";
+import { InboundProgress, type InboundCounters } from "./inboundProgress";
 import { isRelayRoute, videoBitrateFor } from "./relay";
 
 const AUDIO_MAX_BITRATE = 320_000;
@@ -20,6 +21,8 @@ interface PeerEntry {
   /** Última rota conhecida; mudar de direta para relay reaplica o teto de bitrate. */
   relayRoute: boolean;
   lastMediaStatus?: MediaDeliveryStatus;
+  /** Leituras anteriores das faixas recebidas, para medir o agora e notar imagem travada. */
+  inbound: InboundProgress;
   localIceCandidates: number;
   remoteIceCandidates: number;
   localCandidateTypes: Record<string, number>;
@@ -30,6 +33,7 @@ export type MediaDeliveryStatus =
   | "receiving"
   | "recovering-network"
   | "recovering-codec"
+  | "recovering-freeze"
   | "stalled-network"
   | "stalled-codec";
 
@@ -249,6 +253,8 @@ export class PeerManager {
         if (entry.connection.connectionState === "closed") return null;
         const reports = await entry.connection.getStats();
         const sample = this.readHealth(peerId, reports);
+        const inbound = entry.inbound.update(readInboundVideo(reports));
+        sample.packetLossPercent = inbound.packetLossPercent;
         sample.connectionState = entry.connection.connectionState;
         sample.localIceCandidates = entry.localIceCandidates;
         sample.remoteIceCandidates = entry.remoteIceCandidates;
@@ -260,7 +266,7 @@ export class PeerManager {
         sample.remoteRelayCandidates = entry.remoteCandidateTypes.relay ?? 0;
         sample.iceTransportPolicy = entry.connection.getConfiguration?.().iceTransportPolicy ?? "all";
         await this.trackRelayRoute(entry, sample);
-        this.evaluateMedia(peerId, entry, sample);
+        this.evaluateMedia(peerId, entry, sample, inbound.frozen);
         return sample;
       }),
     );
@@ -298,6 +304,7 @@ export class PeerManager {
       iceRestarted: false,
       mediaFailureReported: false,
       forceVp8: false,
+      inbound: new InboundProgress(),
       relayRoute: false,
       localIceCandidates: 0,
       remoteIceCandidates: 0,
@@ -405,7 +412,10 @@ export class PeerManager {
             )
           : AUDIO_MAX_BITRATE;
       const params = sender.getParameters();
-      params.degradationPreference = "maintain-framerate";
+      // Live de texto: com a rede apertada, perde quadros e continua legível. Movimento e câmera
+      // fazem o contrário.
+      params.degradationPreference =
+        track.contentHint === "detail" ? "maintain-resolution" : "maintain-framerate";
       const encoding = { maxBitrate, ...(kind === "video" ? { priority: "high" as const } : {}) };
       params.encodings = params.encodings?.length
         ? params.encodings.map((current) => ({ ...current, ...encoding }))
@@ -420,6 +430,7 @@ export class PeerManager {
 
   private readHealth(peerId: string, reports: RTCStatsReport): PeerHealthSample {
     const sample: PeerHealthSample = { peerId };
+    let sentAt = 0;
     reports.forEach((report) => {
       if (report.type === "candidate-pair" && report.state === "succeeded" && report.nominated) {
         if (typeof report.currentRoundTripTime === "number") {
@@ -436,37 +447,43 @@ export class PeerManager {
         if (candidate?.protocol) sample.transport = String(candidate.protocol);
       }
       if (report.type === "inbound-rtp" && report.kind === "video") {
-        sample.bytesReceived = Number(report.bytesReceived ?? 0);
-        sample.framesDecoded = Number(report.framesDecoded ?? 0);
-        const received = Number(report.packetsReceived ?? 0);
-        const lost = Number(report.packetsLost ?? 0);
-        if (received + lost > 0) sample.packetLossPercent = (lost / (received + lost)) * 100;
+        // Tela e câmera da mesma pessoa chegam na mesma conexão: soma, em vez de ficar com a última.
+        sample.bytesReceived = (sample.bytesReceived ?? 0) + Number(report.bytesReceived ?? 0);
+        sample.framesDecoded = (sample.framesDecoded ?? 0) + Number(report.framesDecoded ?? 0);
         if (typeof report.codecId === "string") {
           const codec = reports.get(report.codecId);
           if (codec?.mimeType) sample.codec = String(codec.mimeType);
         }
       }
       if (report.type === "outbound-rtp" && report.kind === "video") {
-        const bytes = Number(report.bytesSent ?? 0);
-        sample.bytesSent = bytes;
-        const timestamp = Number(report.timestamp ?? 0);
-        const previous = this.previousBytes.get(peerId);
-        if (previous && timestamp > previous.timestamp) {
-          sample.bitrateKbps = Math.round(
-            ((bytes - previous.bytes) * 8) / (timestamp - previous.timestamp),
-          );
-        }
-        this.previousBytes.set(peerId, { bytes, timestamp });
+        sample.bytesSent = (sample.bytesSent ?? 0) + Number(report.bytesSent ?? 0);
+        sentAt = Math.max(sentAt, Number(report.timestamp ?? 0));
       }
     });
+    if (sample.bytesSent !== undefined) {
+      const bytes = sample.bytesSent;
+      const previous = this.previousBytes.get(peerId);
+      // Uma faixa que saiu (câmera desligada) faz a soma cair: essa leitura não vale como taxa.
+      if (previous && sentAt > previous.timestamp && bytes >= previous.bytes) {
+        sample.bitrateKbps = Math.round(
+          ((bytes - previous.bytes) * 8) / (sentAt - previous.timestamp),
+        );
+      }
+      this.previousBytes.set(peerId, { bytes, timestamp: sentAt });
+    }
     return sample;
   }
 
-  private evaluateMedia(peerId: string, entry: PeerEntry, sample: PeerHealthSample): void {
+  private evaluateMedia(
+    peerId: string,
+    entry: PeerEntry,
+    sample: PeerHealthSample,
+    frozen: boolean,
+  ): void {
     if (!entry.remoteVideoAt) return;
     const frames = sample.framesDecoded ?? 0;
     const bytes = sample.bytesReceived ?? 0;
-    if (frames > 0) {
+    if (frames > 0 && !frozen) {
       entry.mediaRecoveryAt = undefined;
       entry.mediaFailureReported = false;
       this.publishMediaStatus(peerId, entry, "receiving");
@@ -474,12 +491,12 @@ export class PeerManager {
     }
 
     const now = Date.now();
-    if (now - entry.remoteVideoAt < 8_000) return;
+    if (!frozen && now - entry.remoteVideoAt < 8_000) return;
     const failure: "network" | "codec" = bytes > 0 ? "codec" : "network";
     if (!entry.mediaRecoveryAt) {
       entry.mediaRecoveryAt = now;
       if (failure === "codec") entry.forceVp8 = true;
-      this.publishMediaStatus(peerId, entry, `recovering-${failure}`);
+      this.publishMediaStatus(peerId, entry, frozen ? "recovering-freeze" : `recovering-${failure}`);
       void this.offer(peerId, failure === "network").catch(() => {
         this.options.onError("Não foi possível renegociar a live.");
       });
@@ -500,6 +517,20 @@ export class PeerManager {
     entry.lastMediaStatus = status;
     this.options.onMediaStatus(peerId, status);
   }
+}
+
+function readInboundVideo(reports: RTCStatsReport): Map<string, InboundCounters> {
+  const tracks = new Map<string, InboundCounters>();
+  reports.forEach((report) => {
+    if (report.type !== "inbound-rtp" || report.kind !== "video") return;
+    tracks.set(String(report.id ?? report.ssrc), {
+      packetsReceived: Number(report.packetsReceived ?? 0),
+      packetsLost: Number(report.packetsLost ?? 0),
+      bytesReceived: Number(report.bytesReceived ?? 0),
+      framesDecoded: Number(report.framesDecoded ?? 0),
+    });
+  });
+  return tracks;
 }
 
 function hasRelayServer(configuration: RTCConfiguration): boolean {

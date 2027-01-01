@@ -1,6 +1,7 @@
 import type { ShareQuality } from "../hooks/useTelinhaRoom";
 import { isTauriRuntime } from "../lib/runtime";
 import { isNativeSourceId } from "./nativeShare";
+import { contentHintFor } from "./shareQuality";
 
 export function displayMediaOptions(
   quality: ShareQuality,
@@ -48,7 +49,9 @@ export async function startDisplayMediaShare(
   sourceId: string,
 ): Promise<MediaStream> {
   if (import.meta.env.DEV && import.meta.env.VITE_E2E_MEDIA === "1") {
-    return createSyntheticStream(quality.fps);
+    const synthetic = createSyntheticStream(quality.fps);
+    for (const track of synthetic.getVideoTracks()) track.contentHint = contentHintFor(quality.content);
+    return synthetic;
   }
   // Uma fonte do seletor próprio é capturada e enviada em Rust (NativeSender); o getDisplayMedia
   // não sabe abri-la, e cair no seletor do Windows aqui trocaria a escolha da pessoa sem avisar.
@@ -70,7 +73,7 @@ export async function startDisplayMediaShare(
       }
       throw new Error("A captura não retornou uma faixa de vídeo.");
     }
-    track.contentHint = "motion";
+    track.contentHint = contentHintFor(quality.content);
     return stream;
   } catch (error) {
     if (

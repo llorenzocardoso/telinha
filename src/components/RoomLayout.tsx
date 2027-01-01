@@ -17,7 +17,7 @@ interface RoomLayoutProps {
   onCopyCode: () => Promise<boolean> | boolean;
   connectionQuality: ConnectionQuality;
   /** Definido quando a própria tela está no ar; vira o selo "Ao vivo · tempo". */
-  airTimeMs?: number;
+  liveSince?: number;
   people: ParticipantState[];
   /** O palco: estado vazio na sala esperando, prévia na sala ao vivo. */
   stage: ReactNode;
@@ -49,7 +49,7 @@ export function RoomLayout({
   code,
   onCopyCode,
   connectionQuality,
-  airTimeMs,
+  liveSince,
   people,
   stage,
   dock,
@@ -96,11 +96,11 @@ export function RoomLayout({
             <Monitor aria-hidden="true" strokeWidth={1.8} />
           </span>
           <RoomCode code={code} onCopy={onCopyCode} />
-          {airTimeMs === undefined ? (
+          {liveSince === undefined ? (
             <ConnectionIndicator quality={connectionQuality} alwaysVisible />
           ) : (
             <>
-              <LiveBadge airTimeMs={airTimeMs} />
+              <LiveBadge since={liveSince} />
               <ConnectionIndicator quality={connectionQuality} />
             </>
           )}

@@ -1,5 +1,6 @@
 import type { ClientSignal } from "../lib/protocol";
 import type { PeerHealthSample } from "./connectionQuality";
+import { InboundProgress } from "./inboundProgress";
 
 export interface ShareReceiverOptions {
   send: (payload: ClientSignal) => void;
@@ -19,6 +20,7 @@ interface Link {
   remoteReady: boolean;
   /** Bytes e instante da leitura anterior, para medir o bitrate recebido. */
   previous?: { bytes: number; at: number };
+  inbound: InboundProgress;
 }
 
 /**
@@ -42,7 +44,7 @@ export class ShareReceiver {
     // Uma oferta nova do mesmo transmissor (reconexão) começa do zero.
     this.close(peerId);
     const pc = new RTCPeerConnection(this.options.configuration());
-    const link: Link = { pc, pending: [...early], remoteReady: false };
+    const link: Link = { pc, pending: [...early], remoteReady: false, inbound: new InboundProgress() };
     this.links.set(peerId, link);
 
     pc.onicecandidate = (event) => {
@@ -124,11 +126,22 @@ export class ShareReceiver {
         });
         if (inbound) {
           const bytes = Number(inbound.bytesReceived ?? 0);
-          const received = Number(inbound.packetsReceived ?? 0);
-          const lost = Math.max(0, Number(inbound.packetsLost ?? 0));
           sample.bytesReceived = bytes;
           sample.framesDecoded = Number(inbound.framesDecoded ?? 0);
-          sample.packetLossPercent = received + lost > 0 ? (lost / (received + lost)) * 100 : 0;
+          sample.packetLossPercent =
+            link.inbound.update(
+              new Map([
+                [
+                  String(inbound.id ?? inbound.ssrc),
+                  {
+                    packetsReceived: Number(inbound.packetsReceived ?? 0),
+                    packetsLost: Number(inbound.packetsLost ?? 0),
+                    bytesReceived: bytes,
+                    framesDecoded: sample.framesDecoded,
+                  },
+                ],
+              ]),
+            ).packetLossPercent ?? 0;
           sample.codec = codecs.get(String(inbound.codecId));
           const now = Date.now();
           if (link.previous && now > link.previous.at) {
